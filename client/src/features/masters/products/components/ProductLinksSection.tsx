@@ -1,258 +1,215 @@
-import { useState } from "react";
-import { Pencil, Plus, Trash2, X } from "lucide-react";
-
+import { Fragment, useState } from "react";
 import { Button } from "@/shared/components/ui/button";
-import { Badge } from "@/shared/components/ui/badge";
 import { MasterSection } from "../../shared/components/MasterSection";
-
 import type { ProductLink } from "../types/products.types";
-
 import { useCreateProductLink } from "../mutations/useCreateProductLink";
 import { useUpdateProductLink } from "../mutations/useUpdateProductLink";
 import { useDeleteProductLink } from "../mutations/useDeleteProductLink";
-import { useDistributors } from "../../distributors/queries/useDistributors";
+import { useDistributorsActive } from "../../distributors/queries/useDistributors";
+import {
+  MasterAddButton,
+  MasterInlineForm,
+  MasterDataSelector,
+  MasterFormFooter,
+  MasterTable,
+  MasterTableRow,
+  MasterTableCell,
+  MasterStatusBadge,
+  MasterTableActions,
+  MasterConfirmDialog,
+} from "../../shared/components";
 
 interface ProductLinksSectionProps {
-    productId: number;
-    productLinks: ProductLink[];
+  productId: number;
+  productLinks: ProductLink[];
 }
 
 export function ProductLinksSection({
-    productId,
-    productLinks,
+  productId,
+  productLinks,
 }: ProductLinksSectionProps) {
-    const [isAdding, setIsAdding] = useState(false);
-    const [editingLinkId, setEditingLinkId] = useState<number | null>(null);
-    const [distributorId, setDistributorId] = useState<number | null>(null);
-    const {
-        data: distributors = [],
-        isLoading: isDistributorsLoading,
-        isError: isDistributorsError,
-    } = useDistributors();
+  const [isAdding, setIsAdding] = useState(false);
+  const [editingLinkId, setEditingLinkId] = useState<number | null>(null);
+  const [distributorId, setDistributorId] = useState<number | null>(null);
+  const [linkToDelete, setLinkToDelete] = useState<ProductLink | null>(null);
+  const {
+    data: distributors = [],
+    isLoading: isDistributorsLoading,
+    isError: isDistributorsError,
+  } = useDistributorsActive();
 
-    const createProductLink = useCreateProductLink(productId);
-    const updateProductLink = useUpdateProductLink(productId);
-    const deleteProductLink = useDeleteProductLink(productId);
+  // Backend: one link per (distributor, product); a duplicate is a 409.
+  const linkedDistributorIds = new Set(
+    productLinks.map((l) => l.distributor_id),
+  );
+  const availableDistributors = distributors.filter(
+    (d) => !linkedDistributorIds.has(d.id),
+  );
+  const createProductLink = useCreateProductLink(productId);
+  const updateProductLink = useUpdateProductLink(productId);
+  const deleteProductLink = useDeleteProductLink(productId);
 
+  const handleCreate = async () => {
+    if (!distributorId) {
+      return;
+    }
 
-    const handleCreate = async () => {
-        if (!distributorId) {
-            return;
-        }
+    try {
+      await createProductLink.mutateAsync({
+        product_id: productId,
+        distributor_id: distributorId,
+        is_active: true,
+      });
+    } catch {
+      // The mutation hook already showed the error; keep the form open.
+      return;
+    }
 
-        await createProductLink.mutateAsync({
-            product_id: productId,
-            distributor_id: distributorId,
-            is_active: true,
-        });
+    setDistributorId(null);
+    setIsAdding(false);
+  };
 
-        setDistributorId(null);
-        setIsAdding(false);
-    };
+  const handleToggleActive = async (link: ProductLink) => {
+    try {
+      await updateProductLink.mutateAsync({
+        id: link.id,
+        data: {
+          is_active: !link.is_active,
+        },
+      });
+    } catch {
+      // Error toast is shown by the mutation hook.
+    }
+  };
 
-    const handleToggleActive = async (link: ProductLink) => {
-        await updateProductLink.mutateAsync({
-            id: link.id,
-            data: {
-                is_active: !link.is_active,
-            },
-        });
-    };
+  const handleConfirmDelete = async () => {
+    if (!linkToDelete) {
+      return;
+    }
 
-    const handleDelete = async (id: number) => {
-        if (!confirm("Are you sure you want to remove this distributor?")) {
-            return;
-        }
+    try {
+      await deleteProductLink.mutateAsync(linkToDelete.id);
+    } catch {
+      // Error toast is shown by the mutation hook.
+    } finally {
+      setLinkToDelete(null);
+    }
+  };
 
-        await deleteProductLink.mutateAsync(id);
-    };
-
-    return (
-        <MasterSection
-            title={`Distributor Configuration (${productLinks.length})`}
-            action={
-                !isAdding && (
-                    <Button
-                        size="sm"
-                        onClick={() => setIsAdding(true)}
-                    >
-                        <Plus className="mr-2 size-4" />
-                        Add Distributor
-                    </Button>
-                )
-            }
+  return (
+    <MasterSection
+      title={`Distributor Configuration (${productLinks.length})`}
+      action={
+        !isAdding ? (
+          <MasterAddButton
+            size="sm"
+            label="Add Distributor"
+            onClick={() => setIsAdding(true)}
+          />
+        ) : undefined
+      }
+    >
+      {isAdding && (
+        <MasterInlineForm
+          title="Add Distributor"
+          onClose={() => {
+            setIsAdding(false);
+            setDistributorId(null);
+          }}
+          disabled={createProductLink.isPending}
         >
-            <div className="space-y-4">
-                {isAdding && (
-                    <div className="rounded-lg border p-4 space-y-4">
-                        <div className="flex items-center justify-between">
-                            <p className="font-medium">
-                                Add Distributor
-                            </p>
+          <MasterDataSelector
+            id="product-link-distributor"
+            label="Distributor"
+            placeholder="Select distributor"
+            value={distributorId ?? undefined}
+            onChange={(value) => setDistributorId(value ?? null)}
+            options={availableDistributors}
+            isLoading={isDistributorsLoading}
+            error={
+              isDistributorsError ? "Failed to load distributors." : undefined
+            }
+            getOptionLabel={(distributor) => distributor.name}
+            getOptionValue={(distributor) => distributor.id}
+          />
 
-                            <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                onClick={() => {
-                                    setIsAdding(false);
-                                    setDistributorId(null);
-                                }}
-                            >
-                                <X className="size-4" />
-                            </Button>
-                        </div>
+          <MasterFormFooter
+            isSubmitting={createProductLink.isPending}
+            canSubmit={distributorId !== null}
+            submitLabel="Add Distributor"
+            pendingLabel="Adding..."
+            onCancel={() => {
+              setIsAdding(false);
+              setDistributorId(null);
+            }}
+            onSubmit={handleCreate}
+          />
+        </MasterInlineForm>
+      )}
 
-                        <div className="space-y-2">
-                            <label className="text-sm font-medium">
-                                Distributor
-                            </label>
+      <MasterTable
+        headers={[
+          { label: "Distributor" },
+          { label: "Contact" },
+          { label: "Status", align: "center" },
+        ]}
+        hasActions
+        empty={productLinks.length === 0}
+        emptyMessage="No distributors configured for this product."
+      >
+        {productLinks.map((link) => (
+          <Fragment key={link.id}>
+            <MasterTableRow>
+              <MasterTableCell className="font-medium">
+                {link.distributor.name}
+              </MasterTableCell>
 
-                            <select
-                                value={distributorId ?? ""}
-                                onChange={(event) =>
-                                    setDistributorId(
-                                        event.target.value
-                                            ? Number(event.target.value)
-                                            : null,
-                                    )
-                                }
-                                disabled={isDistributorsLoading}
-                                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-                            >
-                                <option value="">
-                                    {isDistributorsLoading
-                                        ? "Loading distributors..."
-                                        : "Select distributor"}
-                                </option>
+              <MasterTableCell>
+                {link.distributor.contact ?? "—"}
+              </MasterTableCell>
 
-                                {distributors.map((distributor) => (
-                                    <option
-                                        key={distributor.id}
-                                        value={distributor.id}
-                                    >
-                                        {distributor.name}
-                                    </option>
-                                ))}
-                            </select>
+              <MasterTableCell align="center">
+                <MasterStatusBadge active={link.is_active} />
+              </MasterTableCell>
 
-                            {isDistributorsError && (
-                                <p className="text-xs text-destructive">
-                                    Failed to load distributors.
-                                </p>
-                            )}
-                        </div>
+              <MasterTableActions
+                entity="distributor"
+                name={link.distributor.name}
+                onEdit={() =>
+                  setEditingLinkId(editingLinkId === link.id ? null : link.id)
+                }
+                onDelete={() => setLinkToDelete(link)}
+                isDeleting={deleteProductLink.isPending}
+              />
+            </MasterTableRow>
 
-                        <div className="flex justify-end gap-2">
-                            <Button
-                                variant="outline"
-                                onClick={() => {
-                                    setIsAdding(false);
-                                    setDistributorId(null);
-                                }}
-                            >
-                                Cancel
-                            </Button>
+            {editingLinkId === link.id && (
+              <MasterTableRow>
+                <MasterTableCell colSpan={4} className="bg-muted/20">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleToggleActive(link)}
+                    disabled={updateProductLink.isPending}
+                  >
+                    {link.is_active ? "Deactivate" : "Activate"}
+                  </Button>
+                </MasterTableCell>
+              </MasterTableRow>
+            )}
+          </Fragment>
+        ))}
+      </MasterTable>
 
-                            <Button
-                                onClick={handleCreate}
-                                disabled={
-                                    !distributorId ||
-                                    createProductLink.isPending
-                                }
-                            >
-                                {createProductLink.isPending
-                                    ? "Adding..."
-                                    : "Add Distributor"}
-                            </Button>
-                        </div>
-                    </div>
-                )}
-
-                {productLinks.length === 0 ? (
-                    <p className="text-sm text-muted-foreground italic">
-                        No distributors configured for this product.
-                    </p>
-                ) : (
-                    <div className="space-y-3">
-                        {productLinks.map((link) => (
-                            <div
-                                key={link.id}
-                                className="rounded-lg border p-4"
-                            >
-                                <div className="flex items-center justify-between">
-                                    <div>
-                                        <p className="font-medium">
-                                            {link.distributor.name}
-                                        </p>
-
-                                        {link.distributor.contact && (
-                                            <p className="text-sm text-muted-foreground">
-                                                {link.distributor.contact}
-                                            </p>
-                                        )}
-                                    </div>
-
-                                    <div className="flex items-center gap-2">
-                                        <Badge
-                                            variant={
-                                                link.is_active
-                                                    ? "default"
-                                                    : "secondary"
-                                            }
-                                        >
-                                            {link.is_active
-                                                ? "Active"
-                                                : "Inactive"}
-                                        </Badge>
-
-                                        <Button
-                                            variant="ghost"
-                                            size="icon-sm"
-                                            onClick={() =>
-                                                setEditingLinkId(
-                                                    editingLinkId === link.id
-                                                        ? null
-                                                        : link.id
-                                                )
-                                            }
-                                        >
-                                            <Pencil className="size-4" />
-                                        </Button>
-
-                                        <Button
-                                            variant="ghost"
-                                            size="icon-sm"
-                                            onClick={() =>
-                                                handleDelete(link.id)
-                                            }
-                                            disabled={deleteProductLink.isPending}
-                                        >
-                                            <Trash2 className="size-4" />
-                                        </Button>
-                                    </div>
-                                </div>
-
-                                {editingLinkId === link.id && (
-                                    <div className="mt-4 border-t pt-4">
-                                        <Button
-                                            variant="outline"
-                                            size="sm"
-                                            onClick={() =>
-                                                handleToggleActive(link)
-                                            }
-                                            disabled={updateProductLink.isPending}
-                                        >
-                                            {link.is_active
-                                                ? "Deactivate"
-                                                : "Activate"}
-                                        </Button>
-                                    </div>
-                                )}
-                            </div>
-                        ))}
-                    </div>
-                )}
-            </div>
-        </MasterSection>
-    );
+      <MasterConfirmDialog
+        open={linkToDelete !== null}
+        title="Remove distributor"
+        description="Remove this distributor from the product? This cannot be undone."
+        confirmLabel="Remove"
+        isPending={deleteProductLink.isPending}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setLinkToDelete(null)}
+      />
+    </MasterSection>
+  );
 }

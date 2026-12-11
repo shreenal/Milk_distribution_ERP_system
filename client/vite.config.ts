@@ -1,29 +1,49 @@
-import { defineConfig } from 'vite'
-import path from 'node:path'
-import electron from 'vite-plugin-electron/simple'
-import react from '@vitejs/plugin-react'
+import { defineConfig } from 'vitest/config';
+import path from 'node:path';
+import electron from 'vite-plugin-electron/simple';
+import react from '@vitejs/plugin-react';
+import tailwindcss from "@tailwindcss/vite";
 
-// https://vitejs.dev/config/
 export default defineConfig({
+  clearScreen: false,
   plugins: [
     react(),
+    tailwindcss(),
     electron({
       main: {
-        // Shortcut of `build.lib.entry`.
         entry: 'electron/main.ts',
       },
       preload: {
-        // Shortcut of `build.rollupOptions.input`.
-        // Preload scripts may contain Web assets, so use the `build.rollupOptions.input` instead `build.lib.entry`.
-        input: path.join(__dirname, 'electron/preload.ts'),
+        // Use a simpler relative path layout here to avoid compiler path locks
+        input: 'electron/preload.ts',
       },
-      // Ployfill the Electron and Node.js API for Renderer process.
-      // If you want use Node.js in Renderer process, the `nodeIntegration` needs to be enabled in the Main process.
-      // See 👉 https://github.com/electron-vite/vite-plugin-electron-renderer
-      renderer: process.env.NODE_ENV === 'test'
-        // https://github.com/electron-vite/vite-plugin-electron-renderer/issues/78#issuecomment-2053600808
-        ? undefined
-        : {},
+      // REMOVED the empty renderer block completely.
+      // This stops the extra compiler thread and cuts out the double loops.
     }),
   ],
-})
+  test: {
+    environment: 'jsdom',
+    globals: true,
+    setupFiles: './src/test/setup.ts',
+    include: ['src/**/*.{test,spec}.{ts,tsx}'],
+    clearMocks: true,
+    restoreMocks: true,
+    fileParallelism: false,
+  },
+  resolve: {
+    alias: {
+      '@': path.resolve(__dirname, './src'),
+    },
+  },
+  // optimizeDeps: {
+  //   // Keeps startup fast even when you start importing these massive packages later
+  //   include: [
+  //     'react',
+  //     'react-dom',
+  //     'react-router-dom',
+  //     'ag-grid-community',
+  //     'ag-grid-react',
+  //     '@base-ui/react'
+  //   ],
+  // },
+});

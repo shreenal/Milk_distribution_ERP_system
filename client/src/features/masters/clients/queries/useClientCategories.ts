@@ -11,13 +11,10 @@ export function useClientCategories() {
   });
 }
 
-export function useClientCategoriesByClient(
-  clientId: number | null,
-) {
+export function useClientCategoriesByClient(clientId: number | null) {
   return useQuery({
     queryKey: ["client-categories", "client", clientId],
-    queryFn: () =>
-      clientCategoriesApi.getByClient(clientId!),
+    queryFn: () => clientCategoriesApi.getByClient(clientId!),
     enabled: clientId !== null,
     staleTime: 1000 * 60 * 5,
     gcTime: 1000 * 60 * 10,

@@ -1,30 +1,20 @@
-import { useEffect, useState } from "react";
-
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/shared/components/ui/dialog";
+import { useState, type FormEvent } from "react";
 import { Input } from "@/shared/components/ui/input";
-import { Label } from "@/shared/components/ui/label";
-import { Button } from "@/shared/components/ui/button";
-import { Switch } from "@/shared/components/ui/switch";
+import {
+  MasterActiveField,
+  MasterField,
+  MasterFormFooter,
+  MasterFormModal,
+} from "../../shared/components";
 
-import type {
-  Bank,
-  CreateBankRequest,
-  UpdateBankRequest,
-} from "../types/banks.types";
+import type { Bank, CreateBankRequest } from "../types/banks.types";
 
 interface BankModalProps {
   open: boolean;
   bank: Bank | null;
   isSubmitting?: boolean;
   onClose: () => void;
-  onSubmit: (
-    data: CreateBankRequest | UpdateBankRequest,
-  ) => Promise<void>;
+  onSubmit: (data: CreateBankRequest) => Promise<void>;
 }
 
 export function BankModal({
@@ -34,122 +24,153 @@ export function BankModal({
   onClose,
   onSubmit,
 }: BankModalProps) {
-  const [name, setName] = useState("");
-  const [isActive, setIsActive] = useState(true);
+  return (
+    // <Dialog
+    //   open={open}
+    //   onOpenChange={(value) => {
+    //     if (!value && !isSubmitting) {
+    //       onClose();
+    //     }
+    //   }}
+    // >
+    //   <DialogContent>
+    //     <DialogHeader>
+    //       <DialogTitle>
+    //         {bank ? "Edit Bank" : "Add Bank"}
+    //       </DialogTitle>
+    //     </DialogHeader>
+
+    //     {/*
+    //       The form owns its state and is mounted only while the dialog is
+    //       open, so values are initialised once per open. Background refetches
+    //       of the list can no longer overwrite what the user is typing.
+    //     */}
+    //     {open && (
+    //       <BankForm
+    //         key={bank?.id ?? "new"}
+    //         bank={bank}
+    //         isSubmitting={isSubmitting}
+    //         onClose={onClose}
+    //         onSubmit={onSubmit}
+    //       />
+    //     )}
+    //   </DialogContent>
+    // </Dialog>
+    <MasterFormModal
+      open={open}
+      title={bank ? "Edit Bank" : "Add Bank"}
+      isSubmitting={isSubmitting}
+      onClose={onClose}
+    >
+      <BankForm
+        key={bank?.id ?? "new"}
+        bank={bank}
+        isSubmitting={isSubmitting}
+        onClose={onClose}
+        onSubmit={onSubmit}
+      />
+    </MasterFormModal>
+  );
+}
+
+type BankFormProps = Omit<BankModalProps, "open">;
+
+function BankForm({
+  bank,
+  isSubmitting = false,
+  onClose,
+  onSubmit,
+}: BankFormProps) {
+  const [name, setName] = useState(bank?.name ?? "");
+  const [isActive, setIsActive] = useState(bank?.is_active ?? true);
 
   const isEditing = bank !== null;
+  const trimmedName = name.trim();
 
-  useEffect(() => {
-    if (bank) {
-      setName(bank.name);
-      setIsActive(bank.is_active);
-    } else {
-      setName("");
-      setIsActive(true);
-    }
-  }, [bank, open]);
-
-  const handleSubmit = async (
-    event: React.FormEvent,
-  ) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (!name.trim()) {
+    if (isSubmitting || !trimmedName) {
       return;
     }
 
     await onSubmit({
-      name: name.trim(),
+      name: trimmedName,
       is_active: isActive,
     });
   };
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(value) => {
-        if (!value && !isSubmitting) {
-          onClose();
-        }
-      }}
-    >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>
-            {isEditing ? "Edit Bank" : "Add Bank"}
-          </DialogTitle>
-        </DialogHeader>
+    <form onSubmit={handleSubmit} className="space-y-5">
+      {/* <Field>
+        <FieldLabel htmlFor="bank-name">
+          Name <span className="text-destructive">*</span>
+        </FieldLabel> */}
+      <MasterField label="Name" htmlFor="bank-name" required>
+        <Input
+          id="bank-name"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          maxLength={100}
+          required
+          disabled={isSubmitting}
+          placeholder="Enter bank name"
+        />
 
-        <form
-          onSubmit={handleSubmit}
-          className="space-y-5"
+        {/* <Field orientation="horizontal">
+        <FieldContent>
+          <FieldLabel htmlFor="bank-active">
+            Active
+          </FieldLabel>
+
+          <FieldDescription>
+            Inactive banks are left out of the active list used for selection.
+          </FieldDescription>
+        </FieldContent>
+
+        <Switch
+          id="bank-active"
+          checked={isActive}
+          onCheckedChange={setIsActive}
+          disabled={isSubmitting}
+        />
+      </Field> */}
+        <MasterActiveField
+          id="bank-active"
+          checked={isActive}
+          onCheckedChange={setIsActive}
+          disabled={isSubmitting}
+          description="Inactive banks are left out of the active list used for selection."
+        />
+      </MasterField>
+
+      {/* <div className="flex justify-end gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={onClose}
+          disabled={isSubmitting}
         >
-          <div className="space-y-2">
-            <Label htmlFor="bank-name">
-              Name{" "}
-              <span className="text-destructive">
-                *
-              </span>
-            </Label>
+          Cancel
+        </Button>
 
-            <Input
-              id="bank-name"
-              value={name}
-              onChange={(event) =>
-                setName(event.target.value)
-              }
-              maxLength={100}
-              required
-              disabled={isSubmitting}
-              placeholder="Enter bank name"
-            />
-          </div>
-
-          <div className="flex items-center justify-between">
-            <div>
-              <Label htmlFor="bank-active">
-                Active
-              </Label>
-
-              <p className="text-xs text-muted-foreground">
-                Inactive banks cannot be used as active
-                master data.
-              </p>
-            </div>
-
-            <Switch
-              id="bank-active"
-              checked={isActive}
-              onCheckedChange={setIsActive}
-              disabled={isSubmitting}
-            />
-          </div>
-
-          <div className="flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={onClose}
-              disabled={isSubmitting}
-            >
-              Cancel
-            </Button>
-
-            <Button
-              type="submit"
-              disabled={
-                isSubmitting || !name.trim()
-              }
-            >
-              {isSubmitting
-                ? "Saving..."
-                : isEditing
-                  ? "Update Bank"
-                  : "Create Bank"}
-            </Button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
+        <Button
+          type="submit"
+          disabled={isSubmitting || !trimmedName}
+        >
+          {isSubmitting
+            ? "Saving..."
+            : isEditing
+              ? "Update Bank"
+              : "Create Bank"}
+        </Button>
+      </div> */}
+      <MasterFormFooter
+        isSubmitting={isSubmitting}
+        canSubmit={!!trimmedName}
+        submitLabel={isEditing ? "Update Bank" : "Create Bank"}
+        onCancel={onClose}
+      />
+    </form>
   );
 }

@@ -11,9 +11,10 @@ export function useBrands() {
   });
 }
 
+// Nested under ["brands"] so one invalidation refreshes every variant.
 export function useBrandsActive() {
   return useQuery({
-    queryKey: ["brands-active"],
+    queryKey: ["brands", "active"],
     queryFn: () => brandsApi.getActive(),
     staleTime: 1000 * 60 * 5,
     gcTime: 1000 * 60 * 10,

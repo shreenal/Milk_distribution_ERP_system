@@ -2,69 +2,73 @@ import { useState } from "react";
 
 import { GroupsTable } from "../components/GroupsTable";
 import { GroupModal } from "../components/GroupModal";
-import { Plus } from "lucide-react";
-
-import { Button } from "@/shared/components/ui/button";
-import { MasterPageHeader } from "../../shared/components/MasterPageHeader";
+import { DistributorProductPrioritiesSection } from "../components/DistributorProductPrioritiesSection";
 
 import { useGroups } from "../queries/useGroups";
-import { GroupSupplyRulesSection } from "../components/GroupSupplyRulesSection";
-import { useGroupSupplyRules } from "../queries/useGroupSupplyRules";
+import { useDistributorProductPriorities } from "../queries/useDistributorProductPriorities";
 import { useDistributors } from "../../distributors/queries/useDistributors";
+import { useProductsActive } from "../../products/queries/useProducts";
+
+import { useCreateGroup } from "../mutations/useCreateGroup";
+import { useUpdateGroup } from "../mutations/useUpdateGroup";
 import { useDeleteGroup } from "../mutations/useDeleteGroup";
+
+import type { CreateGroupInput, Group } from "../types/groups.types";
+import {
+  MasterAddButton,
+  MasterConfirmDialog,
+  MasterPageHeader,
+  MasterPageState,
+} from "../../shared/components";
 
 export default function GroupsPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingGroupId, setEditingGroupId] = useState<number | null>(
+  const [editingGroupId, setEditingGroupId] = useState<number | null>(null);
+  const [groupToDelete, setGroupToDelete] = useState<Group | null>(null);
+  const [prioritiesGroupId, setPrioritiesGroupId] = useState<number | null>(
     null,
   );
 
   const {
-    data: groups = [],
+    data: groups,
     isLoading,
     isError,
+    isFetching,
+    error,
+    refetch,
   } = useGroups();
 
-  const {
-    data: supplyRules = [],
-    isLoading: isSupplyRulesLoading,
-    isError: isSupplyRulesError,
-  } = useGroupSupplyRules();
+  const { data: distributors = [], isLoading: isDistributorsLoading } =
+    useDistributors();
 
-  const {
-    data: distributors = [],
-    isLoading: isDistributorsLoading,
-  } = useDistributors();
+  const { data: priorities = [], isLoading: isPrioritiesLoading } =
+    useDistributorProductPriorities();
 
-  const [supplyRulesGroupId, setSupplyRulesGroupId] =
-    useState<number | null>(null);
+  const { data: products = [], isLoading: isProductsLoading } =
+    useProductsActive();
 
-  const editingGroup =
-    groups.find((group) => group.id === editingGroupId) ?? null;
-
-  const supplyRulesGroup =
-    groups.find(
-      (group) => group.id === supplyRulesGroupId,
-    ) ?? null;
-
-  const selectedSupplyRules = supplyRules.filter(
-    (rule) => rule.group_id === supplyRulesGroupId,
-  );
-
-
+  const createGroup = useCreateGroup();
+  const updateGroup = useUpdateGroup();
   const deleteGroup = useDeleteGroup();
 
-  const handleDelete = async (id: number) => {
-    if (!confirm("Are you sure you want to delete this group?")) {
-      return;
-    }
+  const groupList = groups ?? [];
 
-    await deleteGroup.mutateAsync(id);
+  const editingGroup =
+    groupList.find((group) => group.id === editingGroupId) ?? null;
 
-    if (supplyRulesGroupId === id) {
-      setSupplyRulesGroupId(null);
-    }
-  };
+  // If the group being edited disappears (e.g. deleted elsewhere), close the
+  // dialog instead of silently switching it to "Add" mode.
+  const isModalVisible =
+    isModalOpen && (editingGroupId === null || editingGroup !== null);
+
+  const isSubmitting = createGroup.isPending || updateGroup.isPending;
+
+  const prioritiesGroup =
+    groupList.find((group) => group.id === prioritiesGroupId) ?? null;
+
+  const selectedPriorities = priorities.filter(
+    (priority) => priority.group_id === prioritiesGroupId,
+  );
 
   const handleAdd = () => {
     setEditingGroupId(null);
@@ -76,81 +80,141 @@ export default function GroupsPage() {
     setIsModalOpen(true);
   };
 
-  const handleCloseModal = () => {
+  const closeModal = () => {
     setIsModalOpen(false);
     setEditingGroupId(null);
   };
 
-  if (isLoading) {
-    return (
-      <div className="p-6">
-        <p className="text-muted-foreground">
-          Loading groups...
-        </p>
-      </div>
-    );
-  }
+  const handleCloseModal = () => {
+    if (isSubmitting) {
+      return;
+    }
 
-  if (isError) {
-    return (
-      <div className="p-6">
-        <p className="text-destructive">
-          Failed to load groups.
-        </p>
-      </div>
-    );
-  }
+    closeModal();
+  };
+
+  const handleSubmit = async (data: CreateGroupInput) => {
+    try {
+      if (editingGroupId === null) {
+        await createGroup.mutateAsync(data);
+      } else {
+        await updateGroup.mutateAsync({ id: editingGroupId, data });
+      }
+    } catch {
+      // The mutation hook already showed the error; keep the modal open so
+      // the user's input is not lost.
+      return;
+    }
+
+    closeModal();
+  };
+
+  // Clicking the same group again closes its priorities panel.
+  const handlePriorities = (id: number) => {
+    setPrioritiesGroupId((current) => (current === id ? null : id));
+  };
+
+  const handleDelete = (id: number) => {
+    setGroupToDelete(groupList.find((group) => group.id === id) ?? null);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!groupToDelete) {
+      return;
+    }
+
+    try {
+      await deleteGroup.mutateAsync(groupToDelete.id);
+
+      if (prioritiesGroupId === groupToDelete.id) {
+        setPrioritiesGroupId(null);
+      }
+    } catch {
+      // Error toast is shown by the mutation hook.
+    } finally {
+      setGroupToDelete(null);
+    }
+  };
 
   return (
     <div className="space-y-6 p-6">
       <MasterPageHeader
         title="Groups"
         description="Manage group master data."
-        action={
-          <Button onClick={handleAdd}>
-            <Plus className="mr-2 size-4" />
-            Add Group
-          </Button>
-        }
+        // action={
+        //   <Button onClick={handleAdd}>
+        //     <Plus className="mr-2 size-4" />
+        //     Add Group
+        //   </Button>
+        // }
+        action={<MasterAddButton label="Add Group" onClick={handleAdd} />}
       />
 
-      <GroupsTable
-        groups={groups}
-        onEdit={handleEdit}
-        onDelete={handleDelete}
-        onSupplyRules={(id) => setSupplyRulesGroupId(id)}
-      />
-      {supplyRulesGroup && (
-        <div className="rounded-lg border p-6">
-          <div className="mb-4">
-            <h2 className="text-lg font-semibold">
-              {supplyRulesGroup.name} — Supply Rules
-            </h2>
-
-            <p className="text-sm text-muted-foreground">
-              Configure distributors for this group's supply
-              categories.
-            </p>
-          </div>
-
-
-          <GroupSupplyRulesSection
-            groupId={supplyRulesGroup.id}
-            rules={selectedSupplyRules}
-            distributors={distributors}
-            isLoading={
-              isSupplyRulesLoading ||
-              isDistributorsLoading
-            }
-          />
-
+      {/* {isLoading ? (
+        <div className="p-6 text-center text-muted-foreground">
+          Loading groups...
         </div>
+      ) : isError && !groups ? (
+        <div className="space-y-3 p-6 text-center">
+          <p className="text-destructive">
+            {getApiErrorMessage(error, "Failed to load groups.")}
+          </p>
+
+          <Button
+            variant="outline"
+            onClick={() => refetch()}
+            disabled={isFetching}
+          >
+            Retry
+          </Button>
+        </div>
+      ) : ( */}
+      <MasterPageState
+        isLoading={isLoading}
+        isError={isError && !groups}
+        error={error}
+        loadingMessage="Loading groups..."
+        errorMessage="Failed to load groups."
+        onRetry={() => refetch()}
+        isRetrying={isFetching}
+      >
+        <GroupsTable
+          groups={groupList}
+          onEdit={handleEdit}
+          onDelete={handleDelete}
+          onPriorities={handlePriorities}
+          isDeleting={deleteGroup.isPending}
+        />
+      </MasterPageState>
+
+      {prioritiesGroup && (
+        <DistributorProductPrioritiesSection
+          groupId={prioritiesGroup.id}
+          groupName={prioritiesGroup.name}
+          priorities={selectedPriorities}
+          products={products}
+          distributors={distributors}
+          isLoading={
+            isPrioritiesLoading || isProductsLoading || isDistributorsLoading
+          }
+        />
       )}
 
       <GroupModal
-        open={isModalOpen}
-        onClose={handleCloseModal}
+        open={isModalVisible}
         group={editingGroup}
+        isSubmitting={isSubmitting}
+        onClose={handleCloseModal}
+        onSubmit={handleSubmit}
+      />
+
+      <MasterConfirmDialog
+        open={groupToDelete !== null}
+        title="Delete group"
+        description={`Delete "${groupToDelete?.name ?? ""}"? This cannot be undone. A group that has clients, order sheets or product priorities cannot be deleted; mark it inactive instead.`}
+        isPending={deleteGroup.isPending}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setGroupToDelete(null)}
       />
     </div>
   );

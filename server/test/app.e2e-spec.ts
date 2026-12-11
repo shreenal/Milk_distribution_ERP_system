@@ -15,6 +15,8 @@ describe('AppController (e2e)', () => {
 
     app = moduleFixture.createNestApplication();
     await app.init();
+    // supertest's own bind is not complete when it reads the address on this runtime; bind first.
+    await app.listen(0);
   });
 
   it('/ (GET) requires authentication', async () => {

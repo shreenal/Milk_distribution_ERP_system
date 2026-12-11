@@ -2,39 +2,55 @@ import { useState } from "react";
 
 import { BanksTable } from "../components/BanksTable";
 import { BankModal } from "../components/BankModal";
-import { Plus } from "lucide-react";
+// import { Plus } from "lucide-react";
 
-import { Button } from "@/shared/components/ui/button";
-import { MasterPageHeader } from "../../shared/components/MasterPageHeader";
-
+// import { Button } from "@/shared/components/ui/button";
+// import { MasterPageHeader } from "../../shared/components/MasterPageHeader";
+// import { MasterConfirmDialog } from "../../shared/components/MasterConfirmDialog";
+// import { getApiErrorMessage } from "@/shared/api/error";
+import {
+  MasterAddButton,
+  MasterConfirmDialog,
+  MasterPageHeader,
+  MasterPageState,
+} from "../../shared/components";
 import { useBanks } from "../queries/useBanks";
 
 import { useCreateBank } from "../mutations/useCreateBank";
 import { useUpdateBank } from "../mutations/useUpdateBank";
 import { useDeleteBank } from "../mutations/useDeleteBank";
 
-import type {
-  CreateBankRequest,
-  UpdateBankRequest,
-} from "../types/banks.types";
+import type { Bank, CreateBankRequest } from "../types/banks.types";
 
 export default function BanksPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingBankId, setEditingBankId] =
-    useState<number | null>(null);
+  const [editingBankId, setEditingBankId] = useState<number | null>(null);
+  const [bankToDelete, setBankToDelete] = useState<Bank | null>(null);
 
   const {
-    data: banks = [],
+    data: banks,
     isLoading,
     isError,
+    isFetching,
+    error,
+    refetch,
   } = useBanks();
 
   const createBank = useCreateBank();
   const updateBank = useUpdateBank();
   const deleteBank = useDeleteBank();
 
+  const bankList = banks ?? [];
+
   const editingBank =
-    banks.find((bank) => bank.id === editingBankId) ?? null;
+    bankList.find((bank) => bank.id === editingBankId) ?? null;
+
+  // If the bank being edited disappears (e.g. deleted elsewhere), close the
+  // dialog instead of silently switching it to "Add" mode.
+  const isModalVisible =
+    isModalOpen && (editingBankId === null || editingBank !== null);
+
+  const isSubmitting = createBank.isPending || updateBank.isPending;
 
   const handleAdd = () => {
     setEditingBankId(null);
@@ -46,46 +62,54 @@ export default function BanksPage() {
     setIsModalOpen(true);
   };
 
+  const closeModal = () => {
+    setIsModalOpen(false);
+    setEditingBankId(null);
+  };
+
   const handleCloseModal = () => {
-    if (
-      createBank.isPending ||
-      updateBank.isPending
-    ) {
+    if (isSubmitting) {
       return;
     }
 
-    setIsModalOpen(false);
-    setEditingBankId(null);
+    closeModal();
   };
 
-  const handleSubmit = async (
-    data: CreateBankRequest | UpdateBankRequest,
-  ) => {
-    if (editingBankId === null) {
-      await createBank.mutateAsync(
-        data as CreateBankRequest,
-      );
-    } else {
-      await updateBank.mutateAsync({
-        id: editingBankId,
-        data: data as UpdateBankRequest,
-      });
-    }
-
-    setIsModalOpen(false);
-    setEditingBankId(null);
-  };
-
-  const handleDelete = async (id: number) => {
-    if (
-      !confirm(
-        "Are you sure you want to delete this bank?",
-      )
-    ) {
+  const handleSubmit = async (data: CreateBankRequest) => {
+    try {
+      if (editingBankId === null) {
+        await createBank.mutateAsync(data);
+      } else {
+        await updateBank.mutateAsync({
+          id: editingBankId,
+          data,
+        });
+      }
+    } catch {
+      // The mutation hook already showed the error; keep the modal open so
+      // the user's input is not lost.
       return;
     }
 
-    await deleteBank.mutateAsync(id);
+    closeModal();
+  };
+
+  const handleDelete = (id: number) => {
+    setBankToDelete(bankList.find((bank) => bank.id === id) ?? null);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!bankToDelete) {
+      return;
+    }
+
+    try {
+      await deleteBank.mutateAsync(bankToDelete.id);
+    } catch {
+      // Error toast is shown by the mutation hook.
+    } finally {
+      setBankToDelete(null);
+    }
   };
 
   return (
@@ -93,40 +117,40 @@ export default function BanksPage() {
       <MasterPageHeader
         title="Banks"
         description="Manage bank master data."
-        action={
-          <Button onClick={handleAdd}>
-            <Plus className="mr-2 size-4" />
-            Add Bank
-          </Button>
-        }
+        action={<MasterAddButton label="Add Bank" onClick={handleAdd} />}
       />
 
-      {isLoading ? (
-        <div className="p-6 text-center text-muted-foreground">
-          Loading banks...
-        </div>
-      ) : isError ? (
-        <div className="p-6 text-center text-destructive">
-          Failed to load banks.
-        </div>
-      ) : (
+      <MasterPageState
+        isLoading={isLoading}
+        isError={isError && !banks}
+        error={error}
+        loadingMessage="Loading banks..."
+        errorMessage="Failed to load banks."
+        onRetry={() => refetch()}
+        isRetrying={isFetching}
+      >
         <BanksTable
-          banks={banks}
+          banks={bankList}
           onEdit={handleEdit}
           onDelete={handleDelete}
           isDeleting={deleteBank.isPending}
         />
-      )}
-
+      </MasterPageState>
       <BankModal
-        open={isModalOpen}
+        open={isModalVisible}
         bank={editingBank}
-        isSubmitting={
-          createBank.isPending ||
-          updateBank.isPending
-        }
+        isSubmitting={isSubmitting}
         onClose={handleCloseModal}
         onSubmit={handleSubmit}
+      />
+
+      <MasterConfirmDialog
+        open={bankToDelete !== null}
+        title="Delete bank"
+        description={`Delete "${bankToDelete?.name ?? ""}"? This cannot be undone. A bank that already has cash deposits cannot be deleted; mark it inactive instead.`}
+        isPending={deleteBank.isPending}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setBankToDelete(null)}
       />
     </div>
   );

@@ -7,10 +7,16 @@ import {
 import { CreateVehicleDto } from './dto/create-vehicle.dto.js';
 import { UpdateVehicleDto } from './dto/update-vehicle.dto.js';
 import { VehiclesRepository } from './vehicles.repository.js';
+import { PrismaService } from '../../../../prisma/prisma.service.js';
+import { PrismaOrTransaction } from '../../../../types/transaction.types.js';
+import { runSerializableTransaction } from '../../../../common/transactions/transaction-runner.js';
 
 @Injectable()
 export class VehiclesService {
-  constructor(private readonly vehiclesRepository: VehiclesRepository) {}
+  constructor(
+    private readonly vehiclesRepository: VehiclesRepository,
+    private readonly prisma: PrismaService,
+  ) {}
 
   findAll() {
     return this.vehiclesRepository.findAll();
@@ -20,8 +26,8 @@ export class VehiclesService {
     return this.vehiclesRepository.findActive();
   }
 
-  async findById(id: number) {
-    const vehicle = await this.vehiclesRepository.findById(id);
+  async findById(id: number, db?: PrismaOrTransaction) {
+    const vehicle = await this.vehiclesRepository.findById(id, db);
 
     if (!vehicle) {
       throw new NotFoundException('Vehicle not found.');
@@ -43,18 +49,36 @@ export class VehiclesService {
   }
 
   async update(id: number, dto: UpdateVehicleDto) {
-    const vehicle = await this.findById(id);
+    // HI-1 / OD-10.12: guard and write in one transaction.
+    return runSerializableTransaction(this.prisma, async (tx) => {
+      const vehicle = await this.findById(id, tx);
 
-    const vehicleNumber = dto.vehicle_number ?? vehicle.vehicle_number;
+      const identityChange =
+        (dto.vehicle_number !== undefined &&
+          dto.vehicle_number !== vehicle.vehicle_number) ||
+        (dto.vehicle_name !== undefined &&
+          dto.vehicle_name !== vehicle.vehicle_name);
+      if (
+        identityChange &&
+        (await this.vehiclesRepository.countTransactionUsage(id, tx)) > 0
+      ) {
+        throw new ConflictException(
+          'Vehicle name and number cannot change once the vehicle appears in allocations, purchases or dairy tray ledgers. Create a new vehicle and deactivate this one instead.',
+        );
+      }
 
-    const existingVehicle =
-      await this.vehiclesRepository.findByVehicleNumber(vehicleNumber);
+      const vehicleNumber = dto.vehicle_number ?? vehicle.vehicle_number;
+      const existingVehicle = await this.vehiclesRepository.findByVehicleNumber(
+        vehicleNumber,
+        tx,
+      );
 
-    if (existingVehicle && existingVehicle.id !== id) {
-      throw new ConflictException('Vehicle with this number already exists.');
-    }
+      if (existingVehicle && existingVehicle.id !== id) {
+        throw new ConflictException('Vehicle with this number already exists.');
+      }
 
-    return this.vehiclesRepository.update(id, dto);
+      return this.vehiclesRepository.update(id, dto, tx);
+    });
   }
 
   async delete(id: number) {

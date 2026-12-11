@@ -5,12 +5,15 @@ export interface BrandDairy {
   name: string;
 }
 
+/** Mirrors the backend `master_brand` row (+ master_dairy include). */
 export interface Brand {
   id: number;
   name: string;
   is_active: boolean;
   dairy_id: number;
   gatepass_date_policy: GatepassDatePolicy;
+  created_at: string;
+  updated_at: string;
   master_dairy: BrandDairy;
 }
 
@@ -23,9 +26,4 @@ export interface CreateBrandInput {
   gatepass_date_policy?: GatepassDatePolicy;
 }
 
-export interface UpdateBrandInput {
-  name?: string;
-  dairy_id?: number;
-  is_active?: boolean;
-  gatepass_date_policy?: GatepassDatePolicy;
-}
+export interface UpdateBrandInput extends Partial<CreateBrandInput> {}

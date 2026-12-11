@@ -1,39 +1,30 @@
-import { Edit, Trash2 } from "lucide-react";
-
-import { Button } from "@/shared/components/ui/button";
-import { Badge } from "@/shared/components/ui/badge";
-
-import type { ProductGroup } from "../types/product-groups.types";
-
 import {
   MasterTable,
   MasterTableRow,
   MasterTableCell,
   MasterTableActions,
+  MasterStatusBadge,
 } from "../../shared/components";
+
+import type { ProductGroup } from "../types/product-groups.types";
 
 interface ProductGroupsTableProps {
   productGroups: ProductGroup[];
   onEdit: (id: number) => void;
   onDelete: (id: number) => void;
+  isDeleting?: boolean;
 }
 
 export function ProductGroupsTable({
   productGroups,
   onEdit,
   onDelete,
+  isDeleting = false,
 }: ProductGroupsTableProps) {
   return (
     <MasterTable
-      headers={[
-        { label: "Name" },
-        { label: "Category" },
-        {
-          label: "Actions",
-          align: "center",
-          className: "w-[140px]",
-        },
-      ]}
+      headers={[{ label: "Name" }, { label: "Category", align: "center" }]}
+      hasActions
       empty={productGroups.length === 0}
       emptyMessage="No product groups found"
     >
@@ -43,31 +34,17 @@ export function ProductGroupsTable({
             {productGroup.name}
           </MasterTableCell>
 
-          <MasterTableCell>
-            <Badge variant="secondary">
-              {productGroup.category}
-            </Badge>
+          <MasterTableCell align="center">
+            {/* <Badge variant="secondary">{productGroup.category}</Badge> */}
+            <MasterStatusBadge label={productGroup.category} />
           </MasterTableCell>
-
-          <MasterTableActions>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title="Edit product group"
-              onClick={() => onEdit(productGroup.id)}
-            >
-              <Edit className="size-4" />
-            </Button>
-
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title="Delete product group"
-              onClick={() => onDelete(productGroup.id)}
-            >
-              <Trash2 className="size-4" />
-            </Button>
-          </MasterTableActions>
+          <MasterTableActions
+            entity="product-group"
+            name={productGroup.name}
+            onEdit={() => onEdit(productGroup.id)}
+            onDelete={() => onDelete(productGroup.id)}
+            isDeleting={isDeleting}
+          />
         </MasterTableRow>
       ))}
     </MasterTable>

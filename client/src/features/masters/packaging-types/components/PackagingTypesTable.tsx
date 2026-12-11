@@ -1,7 +1,3 @@
-import { Edit, Trash2 } from "lucide-react";
-
-import { Button } from "@/shared/components/ui/button";
-
 import {
   MasterTable,
   MasterTableRow,
@@ -15,23 +11,19 @@ interface PackagingTypesTableProps {
   packagingTypes: PackagingType[];
   onEdit: (id: number) => void;
   onDelete: (id: number) => void;
+  isDeleting?: boolean;
 }
 
 export function PackagingTypesTable({
   packagingTypes,
   onEdit,
   onDelete,
+  isDeleting = false,
 }: PackagingTypesTableProps) {
   return (
     <MasterTable
-      headers={[
-        { label: "Name" },
-        {
-          label: "Actions",
-          align: "center",
-          className: "w-[140px]",
-        },
-      ]}
+      headers={[{ label: "Name" }]}
+      hasActions
       empty={packagingTypes.length === 0}
       emptyMessage="No packaging types found"
     >
@@ -40,30 +32,13 @@ export function PackagingTypesTable({
           <MasterTableCell className="font-medium">
             {packagingType.name}
           </MasterTableCell>
-
-          <MasterTableActions>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title="Edit packaging type"
-              onClick={() =>
-                onEdit(packagingType.id)
-              }
-            >
-              <Edit className="size-4" />
-            </Button>
-
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title="Delete packaging type"
-              onClick={() =>
-                onDelete(packagingType.id)
-              }
-            >
-              <Trash2 className="size-4" />
-            </Button>
-          </MasterTableActions>
+          <MasterTableActions
+            entity="packaging-type"
+            name={packagingType.name}
+            onEdit={() => onEdit(packagingType.id)}
+            onDelete={() => onDelete(packagingType.id)}
+            isDeleting={isDeleting}
+          />
         </MasterTableRow>
       ))}
     </MasterTable>

@@ -61,4 +61,6 @@ report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 
 prisma/schema.prisma.backup
 
-server/database-snapshot.md
+/database-snapshot.md
+
+prisma/verify-db-integrity.sql

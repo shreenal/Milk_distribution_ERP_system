@@ -340,15 +340,18 @@ export class ClientTraysService {
         // reach later sheets. Orders already does this for delivered-
         // quantity corrections (DEP-002); this does the same for returns,
         // through the same outbox and queue.
-        if (status === OrderPaperStatus.REOPENED) {
-          // CT-15.1: a higher return lowers every later opening balance.
-          // If a later sheet could no longer cover its own returns, this
-          // save is refused instead of failing later in the background.
-          await this.clientTraysPropagationService.assertNoForwardReturnConflicts(
-            sheetId,
-            tx,
-          );
+        // CT-15.1: a higher return lowers every later opening balance.
+        // If a later sheet could no longer cover its own returns, this
+        // save is refused instead of failing later in the background. Runs
+        // in every editable status: a NIGHT_SUBMITTED paper's change would
+        // otherwise only surface when an admin finalizes it, days later, and
+        // block the next paper's finalize (PA-8.4).
+        await this.clientTraysPropagationService.assertNoForwardReturnConflicts(
+          sheetId,
+          tx,
+        );
 
+        if (status === OrderPaperStatus.REOPENED) {
           await this.propagationOutboxRepository.enqueue(
             PROPAGATION_OUTBOX_TYPES.CLIENT_TRAYS_CASCADE_FROM_SHEET,
             sheet.order_paper_id,

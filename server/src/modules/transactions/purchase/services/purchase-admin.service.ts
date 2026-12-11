@@ -13,14 +13,20 @@ import { PrismaService } from '../../../../prisma/prisma.service.js';
 import { runSerializableTransaction } from '../../../../common/transactions/transaction-runner.js';
 import { OrderPaperStatus } from '../../../../generated/prisma/client.js';
 import {
+  Decimal,
+  toDecimal,
+  toMoney,
+} from '../../../../common/utils/money.util.js';
+import {
   PURCHASE_ERROR_MESSAGES as MSG,
   STALE_DATA_MESSAGE,
 } from '../purchase.constants.js';
-import { assertPurchaseToken, rateKey } from '../purchase.util.js';
 import {
-  describeProduct,
-  describeVehicle,
-} from '../../vehicle-allocation/vehicle-allocation.util.js';
+  assertPurchaseToken,
+  entryProductLabel,
+  rateKey,
+} from '../purchase.util.js';
+import { describeVehicle } from '../../vehicle-allocation/vehicle-allocation.util.js';
 import { RecalculatePurchaseRatesDto } from '../dto/recalculate-purchase-rates.dto.js';
 import { SignOffZeroAllocationDto } from '../dto/sign-off-zero-allocation.dto.js';
 import { PurchaseActor } from '../purchase.service.js';
@@ -60,14 +66,16 @@ export class PurchaseAdminService {
 
   /**
    * PD-23 to PD-25: ADMIN-only, REOPENED papers only, whole paper, all-or-nothing.
-   * Refreshes link, rate, gatepass date and the order-unit snapshot of every
-   * saved entry. Old and new values are logged (no audit table).
+   * Refreshes only the purchase rate, gatepass date and amount of every saved
+   * entry; the link and the order-unit snapshot stay frozen. Old and new values are logged (no audit table).
    */
   async recalculateRates(
     paperId: number,
     dto: RecalculatePurchaseRatesDto,
     actor: PurchaseActor,
   ) {
+    const dryRun = dto.dryRun === true;
+
     const outcome = await runSerializableTransaction(
       this.prisma,
       async (tx) => {
@@ -83,9 +91,13 @@ export class PurchaseAdminService {
           changes: [] as Record<string, unknown>[],
           response: {
             success: true,
+            dryRun,
             changed: false,
             purchasePaperUpdatedAt: header?.updated_at.toISOString() ?? null,
             recalculatedEntries: 0,
+            entriesChanged: 0,
+            totals: { oldAmount: 0, newAmount: 0, difference: 0 },
+            distributors: [] as Record<string, unknown>[],
           },
         };
         if (!header) return noChange;
@@ -122,16 +134,22 @@ export class PurchaseAdminService {
         const problems: string[] = [];
         const updates: { id: number; data: Record<string, unknown> }[] = [];
         const changes: Record<string, unknown>[] = [];
+        const byDistributor = new Map<
+          number,
+          {
+            name: string;
+            count: number;
+            oldAmount: Decimal;
+            newAmount: Decimal;
+          }
+        >();
 
         for (const e of entries) {
-          const label = `${describeVehicle(e.master_vehicle)} / ${e.distributor.name} (${e.category}) / ${describeProduct(e.master_product)} (${e.delivery_session})`;
+          const label = `${describeVehicle(e.master_vehicle)} / ${e.distributor.name} (${e.category}) / ${entryProductLabel(e)} (${e.delivery_session})`;
           const link = linkMap.get(`${e.distributor_id}_${e.product_id}`);
           if (!link) {
             problems.push(
-              MSG.LINK_MISSING(
-                e.distributor.name,
-                describeProduct(e.master_product),
-              ),
+              MSG.LINK_MISSING(e.distributor.name, entryProductLabel(e)),
             );
             continue;
           }
@@ -143,40 +161,40 @@ export class PurchaseAdminService {
             );
             continue;
           }
-          const unit = e.master_product.product_order_unit;
-          if (
-            !unit ||
-            unit.units_per_order_unit <= 0 ||
-            Number(unit.pricing_quantity) <= 0
-          ) {
-            problems.push(MSG.ORDER_UNIT_MISSING(label));
-            continue;
-          }
 
+          // PD-23 (amended): the GST % stays frozen on the entry.
+          const billing = this.billing.calculate(
+            Number(e.purchased_qty),
+            Number(rate.purchase_rate),
+            Number(e.purchase_gst_percentage),
+            Number(e.pricing_quantity),
+          );
           const next = {
-            product_link_id: link.id,
             gatepass_date: date,
             purchase_rate: Number(rate.purchase_rate),
-            purchase_amount: this.billing.calculate(
-              Number(e.purchased_qty),
-              Number(rate.purchase_rate),
-              Number(unit.pricing_quantity),
-            ).purchaseAmount,
-            units_per_order_unit: unit.units_per_order_unit,
-            pricing_quantity: Number(unit.pricing_quantity),
-            pricing_unit: unit.pricing_unit,
+            purchase_taxable_amount: billing.taxableAmount,
+            purchase_gst_amount: billing.gstAmount,
+            purchase_amount: billing.purchaseAmount,
           };
           const old = {
-            product_link_id: e.product_link_id,
             gatepass_date: e.gatepass_date,
             purchase_rate: Number(e.purchase_rate),
+            purchase_taxable_amount: Number(e.purchase_taxable_amount),
+            purchase_gst_amount: Number(e.purchase_gst_amount),
             purchase_amount: Number(e.purchase_amount),
-            units_per_order_unit: e.units_per_order_unit,
-            pricing_quantity: Number(e.pricing_quantity),
-            pricing_unit: e.pricing_unit,
           };
           if (JSON.stringify(old) !== JSON.stringify(next)) {
             updates.push({ id: e.id, data: next });
+            const d = byDistributor.get(e.distributor_id) ?? {
+              name: e.distributor.name,
+              count: 0,
+              oldAmount: new Decimal(0),
+              newAmount: new Decimal(0),
+            };
+            d.count += 1;
+            d.oldAmount = d.oldAmount.plus(toDecimal(e.purchase_amount));
+            d.newAmount = d.newAmount.plus(toDecimal(next.purchase_amount));
+            byDistributor.set(e.distributor_id, d);
             changes.push({
               entryId: e.id,
               entry: label,
@@ -195,6 +213,45 @@ export class PurchaseAdminService {
         }
         if (updates.length === 0) return noChange;
 
+        const distributors = [...byDistributor.entries()]
+          .sort((a, b) => a[1].name.localeCompare(b[1].name))
+          .map(([distributorId, d]) => ({
+            distributorId,
+            distributorName: d.name,
+            entriesChanged: d.count,
+            oldAmount: toMoney(d.oldAmount),
+            newAmount: toMoney(d.newAmount),
+            difference: toMoney(d.newAmount.minus(d.oldAmount)),
+          }));
+        const totals = {
+          oldAmount: toMoney(
+            distributors.reduce((s, d) => s.plus(d.oldAmount), new Decimal(0)),
+          ),
+          newAmount: toMoney(
+            distributors.reduce((s, d) => s.plus(d.newAmount), new Decimal(0)),
+          ),
+          difference: toMoney(
+            distributors.reduce((s, d) => s.plus(d.difference), new Decimal(0)),
+          ),
+        };
+
+        // PD-23 (amended): a dry run reports the same result and writes nothing.
+        if (dryRun) {
+          return {
+            changes: [] as Record<string, unknown>[],
+            response: {
+              success: true,
+              dryRun: true,
+              changed: false,
+              purchasePaperUpdatedAt: header.updated_at.toISOString(),
+              recalculatedEntries: 0,
+              entriesChanged: updates.length,
+              totals,
+              distributors,
+            },
+          };
+        }
+
         const touch = await this.repository.touchPurchasePaperIfTokenMatches(
           header.id,
           expected!,
@@ -206,13 +263,28 @@ export class PurchaseAdminService {
           await this.repository.updatePurchaseEntry(u.id, u.data, tx);
         }
 
+        // PD-25 (amended): besides the log, one audit entry on the paper.
+        await this.repository.createRateRecalculationAudit(
+          {
+            paperId,
+            userId: actor.id,
+            reason: dto.reason,
+            details: { entriesChanged: updates.length, totals, distributors },
+          },
+          tx,
+        );
+
         return {
           changes,
           response: {
             success: true,
+            dryRun: false,
             changed: true,
             purchasePaperUpdatedAt: touch.touchedAt.toISOString(),
             recalculatedEntries: updates.length,
+            entriesChanged: updates.length,
+            totals,
+            distributors,
           },
         };
       },

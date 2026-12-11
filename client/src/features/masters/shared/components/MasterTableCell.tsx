@@ -1,10 +1,12 @@
 import type { ReactNode } from "react";
 
+import { TableCell } from "@/shared/components/ui/table";
+
 interface MasterTableCellProps {
   children: ReactNode;
   className?: string;
   align?: "left" | "center" | "right";
-  colSpan?:number;
+  colSpan?: number;
 }
 
 const alignmentClasses = {
@@ -20,11 +22,13 @@ export function MasterTableCell({
   colSpan,
 }: MasterTableCellProps) {
   return (
-    <td
+    <TableCell
       colSpan={colSpan}
-      className={`px-4 py-3 ${alignmentClasses[align]} ${className ?? ""}`}
+      className={`px-4 py-3 whitespace-normal ${alignmentClasses[align]} ${
+        className ?? ""
+      }`}
     >
       {children}
-    </td>
+    </TableCell>
   );
 }

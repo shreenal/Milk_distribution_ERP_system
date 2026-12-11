@@ -80,14 +80,6 @@ export class VehicleAllocationService {
             session,
             tx,
           );
-        const vehicles =
-          await this.vehicleAllocationRepository.findVehicles(tx);
-
-        const allocationGrids =
-          this.vehicleAllocationBuilder.buildVehicleAllocationGrids(
-            requirements.summaries,
-            vehicles,
-          );
         const groupSummaries = this.groupSummaryBuilder.build(
           requirements.orderItems,
           session,
@@ -119,10 +111,27 @@ export class VehicleAllocationService {
         const invalidIds = new Set(detection.invalid.map((i) => i.row.id));
         const validStored = stored.filter((r) => !invalidIds.has(r.id));
 
+        // VA-3.9: in a locked session nothing will be cleaned up, so the grid
+        // shows every saved row, including those on a vehicle deactivated
+        // since. Master data edits must not make a finished plan vanish.
+        const shown = workflow.editable ? validStored : stored;
+
+        const activeVehicles =
+          await this.vehicleAllocationRepository.findVehicles(tx);
+        const vehicles = workflow.editable
+          ? activeVehicles
+          : await this.withStoredVehicles(activeVehicles, stored, tx);
+
+        const allocationGrids =
+          this.vehicleAllocationBuilder.buildVehicleAllocationGrids(
+            requirements.summaries,
+            vehicles,
+          );
+
         const allocationResult =
           this.vehicleAllocationBuilder.applyVehicleAllocations(
             allocationGrids,
-            validStored,
+            shown,
           );
 
         const flagged = allocationPaper
@@ -141,7 +150,7 @@ export class VehicleAllocationService {
 
         const staleAllocations = [
           ...detection.invalid.map((i) =>
-            this.reconciliationService.toInvalidView(i),
+            this.reconciliationService.toInvalidView(i, workflow.editable),
           ),
           ...detection.stale.map((s) =>
             this.reconciliationService.toStaleView(s),
@@ -153,7 +162,7 @@ export class VehicleAllocationService {
 
         const hasDistributorConflict =
           findDistributorConflicts(
-            validStored.map((r) => ({
+            shown.map((r) => ({
               vehicleId: r.vehicle_id,
               distributorId: r.distributor_id,
               category: r.category,
@@ -188,6 +197,33 @@ export class VehicleAllocationService {
         timeout: TRANSACTION_CONFIG.TIMEOUT_MS,
       },
     );
+  }
+
+  // VA-3.9: the active vehicles plus any vehicle that still has a saved row.
+  private async withStoredVehicles(
+    active: { id: number; vehicle_name: string | null }[],
+    stored: { vehicle_id: number }[],
+    tx: Prisma.TransactionClient,
+  ) {
+    const known = new Set(active.map((v) => v.id));
+    const missing = [...new Set(stored.map((r) => r.vehicle_id))].filter(
+      (id) => !known.has(id),
+    );
+    if (missing.length === 0) return active;
+
+    const extra = await this.vehicleAllocationRepository.findVehiclesByIds(
+      missing,
+      tx,
+    );
+    // Same order as findVehicles (VA-3.6): name ascending, unnamed last, then id.
+    return [...active, ...extra].sort((a, b) => {
+      if (a.vehicle_name !== b.vehicle_name) {
+        if (a.vehicle_name === null) return 1;
+        if (b.vehicle_name === null) return -1;
+        return a.vehicle_name.localeCompare(b.vehicle_name);
+      }
+      return a.id - b.id;
+    });
   }
 
   // ---------------------------------------------------------------------

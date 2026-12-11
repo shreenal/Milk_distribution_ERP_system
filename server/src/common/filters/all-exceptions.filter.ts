@@ -9,6 +9,13 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { TRANSACTION_TIMED_OUT_MESSAGE } from '../transactions/transaction.constants.js';
+import {
+  isCheckViolation,
+  isForeignKeyViolation,
+  isSerializationFailure,
+  isUniqueViolation,
+} from '../transactions/db-errors.js';
 
 /**
  * FIX M10 (production review): there was no global exception filter —
@@ -21,7 +28,36 @@ import { Request, Response } from 'express';
  * exceptions.
  */
 
+const SERIALIZATION_CONFLICT_MESSAGE =
+  'Your request conflicted with another update and could not be completed. Please retry.';
+
+// PA-11.9: 409s that mean "nothing was saved, try again".
+const RETRYABLE_CONFLICTS = new Set<string>([
+  TRANSACTION_TIMED_OUT_MESSAGE,
+  SERIALIZATION_CONFLICT_MESSAGE,
+]);
+
 function mapPrismaError(e: unknown): HttpException | null {
+  // HI-6: raw SQL ($executeRaw / $queryRaw) surfaces constraint failures as
+  // P2010 / driver errors, not P2002 / P2003. Map them by SQLSTATE first.
+  if (isUniqueViolation(e)) {
+    return new ConflictException(
+      'A record with the same unique value already exists.',
+    );
+  }
+  if (isForeignKeyViolation(e)) {
+    return new ConflictException(
+      'This record is referenced by, or references, other data.',
+    );
+  }
+  if (isCheckViolation(e)) {
+    return new ConflictException(
+      'The change violates a data integrity rule and was not saved.',
+    );
+  }
+  if (isSerializationFailure(e)) {
+    return new ConflictException(SERIALIZATION_CONFLICT_MESSAGE);
+  }
   const code = (e as { code?: unknown } | null)?.code;
   switch (code) {
     case 'P2002':
@@ -39,9 +75,7 @@ function mapPrismaError(e: unknown): HttpException | null {
         'The request took too long and nothing was saved. Please retry.',
       );
     case 'P2034':
-      return new ConflictException(
-        'Your request conflicted with another update and could not be completed. Please retry.',
-      );
+      return new ConflictException(SERIALIZATION_CONFLICT_MESSAGE);
     default:
       return null;
   }
@@ -97,6 +131,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
             message: status === 500 ? 'Internal server error' : message,
             requestId,
           };
+
+    if (status === 409 && RETRYABLE_CONFLICTS.has(message)) {
+      response.setHeader('Retry-After', '1');
+    }
 
     response.status(status).json(body);
   }

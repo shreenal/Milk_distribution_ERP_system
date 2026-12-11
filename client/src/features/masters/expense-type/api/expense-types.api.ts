@@ -9,9 +9,8 @@ import type {
 
 export const expenseTypesApi = {
   async getAll() {
-    const response = await http.get<ExpenseTypesListResponse>(
-      "/api/expense-types",
-    );
+    const response =
+      await http.get<ExpenseTypesListResponse>("/api/expense-types");
 
     return response.data;
   },
@@ -25,26 +24,18 @@ export const expenseTypesApi = {
   },
 
   async getById(id: number) {
-    const response = await http.get<ExpenseType>(
-      `/api/expense-types/${id}`,
-    );
+    const response = await http.get<ExpenseType>(`/api/expense-types/${id}`);
 
     return response.data;
   },
 
   async create(data: CreateExpenseTypeRequest) {
-    const response = await http.post<ExpenseType>(
-      "/api/expense-types",
-      data,
-    );
+    const response = await http.post<ExpenseType>("/api/expense-types", data);
 
     return response.data;
   },
 
-  async update(
-    id: number,
-    data: UpdateExpenseTypeRequest,
-  ) {
+  async update(id: number, data: UpdateExpenseTypeRequest) {
     const response = await http.patch<ExpenseType>(
       `/api/expense-types/${id}`,
       data,

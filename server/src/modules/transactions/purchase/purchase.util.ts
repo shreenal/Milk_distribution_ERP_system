@@ -7,6 +7,7 @@ import {
   PURCHASE_ERROR_MESSAGES,
   STALE_DATA_MESSAGE,
 } from './purchase.constants.js';
+import { describeProduct } from '../vehicle-allocation/vehicle-allocation.util.js';
 
 /** PD-27: at most 2 decimal places (exact decimal check, safe for 1e-7). */
 export function hasAllowedPrecision(qty: number): boolean {
@@ -90,3 +91,8 @@ export function assertPurchaseToken(
   }
   return parsed;
 }
+
+export const entryProductLabel = (e: {
+  product_label: string | null;
+  master_product: Parameters<typeof describeProduct>[0];
+}) => e.product_label ?? describeProduct(e.master_product);

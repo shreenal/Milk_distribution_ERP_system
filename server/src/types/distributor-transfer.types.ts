@@ -32,11 +32,7 @@ export type TransferSourceItem = Prisma.order_sheet_itemsGetPayload<{
       };
     };
 
-    product_link: {
-      include: {
-        distributor: true;
-      };
-    };
+    supplier_distributor: true;
   };
 }>;
 
@@ -83,4 +79,6 @@ export type Product = Prisma.master_productGetPayload<{
 
 export type TransferSummaryBuilder = TransferSummary & {
   products: Product[];
+  // Frozen label of each product, taken from the order lines (OD-10.4).
+  productLabels: Map<number, string>;
 };

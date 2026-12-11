@@ -1,23 +1,31 @@
 import { Fragment, useState } from "react";
-import { Plus, Trash2, X } from "lucide-react";
-
 import { Button } from "@/shared/components/ui/button";
-import { Badge } from "@/shared/components/ui/badge";
-
+import { Input } from "@/shared/components/ui/input";
 import type {
   DistributorProductLink,
   DistributorProductRate,
 } from "../types/distributors.types";
 import {
-  MasterSection,
-  MasterTable,
-  MasterTableRow,
-  MasterTableCell,
-  MasterTableActions,
-  MasterSearch,
+  MasterAddButton,
+  MasterConfirmDialog,
   MasterDataSelector,
+  MasterDatePicker,
+  MasterField,
+  MasterFormFooter,
+  MasterInlineForm,
+  MasterSection,
+  MasterStatusBadge,
+  MasterTable,
+  MasterTableActions,
+  MasterTableCell,
+  MasterTableRow,
 } from "../../shared/components";
 
+import {
+  businessDate,
+  formatDateForDisplay,
+  isValidRate,
+} from "../../products/helpers/configuration.helper";
 import { useCreateProductRate } from "../mutations/useCreateProductRate";
 import { useUpdateProductRate } from "../mutations/useUpdateProductRate";
 import { useDeleteProductRate } from "../mutations/useDeleteProductRate";
@@ -38,41 +46,46 @@ export function DistributorProductRatesSection({
   products,
 }: DistributorProductRatesSectionProps) {
   const [isAdding, setIsAdding] = useState(false);
-  const [selectedProductLinkId, setSelectedProductLinkId] =
-    useState<number | null>(null);
+  const [selectedProductLinkId, setSelectedProductLinkId] = useState<
+    number | null
+  >(null);
 
   const [purchaseRate, setPurchaseRate] = useState("");
   const [sellingRate, setSellingRate] = useState("");
   const [effectiveFrom, setEffectiveFrom] = useState("");
   const [effectiveTo, setEffectiveTo] = useState("");
+  const [rateToDelete, setRateToDelete] =
+    useState<DistributorProductRate | null>(null);
 
   const createProductRate = useCreateProductRate();
   const updateProductRate = useUpdateProductRate();
   const deleteProductRate = useDeleteProductRate();
-  const [editingRateId, setEditingRateId] =
-    useState<number | null>(null);
+
+  const [editingRateId, setEditingRateId] = useState<number | null>(null);
 
   const [editPurchaseRate, setEditPurchaseRate] = useState("");
   const [editSellingRate, setEditSellingRate] = useState("");
   const [editEffectiveFrom, setEditEffectiveFrom] = useState("");
   const [editEffectiveTo, setEditEffectiveTo] = useState("");
+
   const handleCreate = async () => {
-    if (
-      selectedProductLinkId === null ||
-      !purchaseRate ||
-      !sellingRate
-    ) {
+    if (selectedProductLinkId === null || !purchaseRate || !sellingRate) {
       return;
     }
 
-    await createProductRate.mutateAsync({
-      product_link_id: selectedProductLinkId,
-      purchase_rate: Number(purchaseRate),
-      selling_rate: Number(sellingRate),
-      effective_from: effectiveFrom || undefined,
-      effective_to: effectiveTo || undefined,
-      is_active: true,
-    });
+    try {
+      await createProductRate.mutateAsync({
+        product_link_id: selectedProductLinkId,
+        purchase_rate: Number(purchaseRate),
+        selling_rate: Number(sellingRate),
+        effective_from: effectiveFrom || undefined,
+        effective_to: effectiveTo || undefined,
+        is_active: true,
+      });
+    } catch {
+      // The mutation hook already showed the error; keep the form open.
+      return;
+    }
 
     resetForm();
   };
@@ -81,8 +94,10 @@ export function DistributorProductRatesSection({
     setEditingRateId(rate.id);
     setEditPurchaseRate(String(rate.purchase_rate));
     setEditSellingRate(String(rate.selling_rate));
-    setEditEffectiveFrom(rate.effective_from);
-    setEditEffectiveTo(rate.effective_to ?? "");
+    setEditEffectiveFrom(businessDate(rate.effective_from));
+    setEditEffectiveTo(
+      rate.effective_to ? businessDate(rate.effective_to) : "",
+    );
   };
 
   const handleUpdate = async () => {
@@ -90,21 +105,23 @@ export function DistributorProductRatesSection({
       return;
     }
 
-    await updateProductRate.mutateAsync({
-      id: editingRateId,
-      data: {
-        purchase_rate: Number(editPurchaseRate),
-        selling_rate: Number(editSellingRate),
-        effective_from: editEffectiveFrom || undefined,
-        effective_to: editEffectiveTo || undefined,
-      },
-    });
+    try {
+      await updateProductRate.mutateAsync({
+        id: editingRateId,
+        data: {
+          purchase_rate: Number(editPurchaseRate),
+          selling_rate: Number(editSellingRate),
+          effective_from: editEffectiveFrom || undefined,
+          // null clears the end date (undefined would leave it unchanged).
+          effective_to: editEffectiveTo || null,
+        },
+      });
+    } catch {
+      // The mutation hook already showed the error; keep the form open.
+      return;
+    }
 
-    setEditingRateId(null);
-    setEditPurchaseRate("");
-    setEditSellingRate("");
-    setEditEffectiveFrom("");
-    setEditEffectiveTo("");
+    cancelEdit();
   };
 
   const cancelEdit = () => {
@@ -115,27 +132,31 @@ export function DistributorProductRatesSection({
     setEditEffectiveTo("");
   };
 
-  const handleToggleActive = async (
-    rate: DistributorProductRate,
-  ) => {
-    await updateProductRate.mutateAsync({
-      id: rate.id,
-      data: {
-        is_active: !rate.is_active,
-      },
-    });
+  const handleToggleActive = async (rate: DistributorProductRate) => {
+    try {
+      await updateProductRate.mutateAsync({
+        id: rate.id,
+        data: {
+          is_active: !rate.is_active,
+        },
+      });
+    } catch {
+      // Error toast is shown by the mutation hook.
+    }
   };
 
-  const handleDelete = async (id: number) => {
-    if (
-      !confirm(
-        "Are you sure you want to remove this distributor product rate?",
-      )
-    ) {
+  const handleConfirmDelete = async () => {
+    if (!rateToDelete) {
       return;
     }
 
-    await deleteProductRate.mutateAsync(id);
+    try {
+      await deleteProductRate.mutateAsync(rateToDelete.id);
+    } catch {
+      // Error toast is shown by the mutation hook.
+    } finally {
+      setRateToDelete(null);
+    }
   };
 
   const resetForm = () => {
@@ -153,6 +174,7 @@ export function DistributorProductRatesSection({
       `Product #${productId}`
     );
   };
+
   const distributorProductLinkIds = new Set(
     productLinks.map((link) => link.id),
   );
@@ -167,158 +189,90 @@ export function DistributorProductRatesSection({
       description="Configure purchase and selling rates for the selected distributor."
       action={
         !isAdding ? (
-          <Button
+          <MasterAddButton
             size="sm"
+            label="Add Rate"
             onClick={() => setIsAdding(true)}
             disabled={!productLinks.length}
-          >
-            <Plus className="mr-2 size-4" />
-            Add Rate
-          </Button>
+          />
         ) : undefined
       }
     >
-
       {isAdding && (
-        <div className="space-y-4 rounded-lg border p-4">
-          <div className="flex items-center justify-between">
-            <p className="font-medium">
-              Add Distributor Product Rate
-            </p>
-
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              onClick={resetForm}
-            >
-              <X className="size-4" />
-            </Button>
-          </div>
-
-          <div className="space-y-2">
-            <label className="text-sm font-medium">
-              Product
-            </label>
-
-            <select
-              value={selectedProductLinkId ?? ""}
-              onChange={(event) =>
-                setSelectedProductLinkId(
-                  event.target.value
-                    ? Number(event.target.value)
-                    : null,
-                )
-              }
-              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-            >
-              <option value="">
-                Select product
-              </option>
-
-              {productLinks
-                .filter((link) => link.is_active)
-                .map((link) => (
-                  <option
-                    key={link.id}
-                    value={link.id}
-                  >
-                    {getProductCode(link.product_id)}
-                  </option>
-                ))}
-            </select>
-          </div>
+        <MasterInlineForm
+          title="Add Distributor Product Rate"
+          onClose={resetForm}
+          disabled={createProductRate.isPending}
+        >
+          <MasterDataSelector
+            id="product-rate-product"
+            label="Product"
+            placeholder="Select product"
+            value={selectedProductLinkId ?? undefined}
+            onChange={(value) => setSelectedProductLinkId(value ?? null)}
+            options={productLinks.filter((link) => link.is_active)}
+            isLoading={false}
+            required
+            getOptionLabel={(link) => getProductCode(link.product_id)}
+            getOptionValue={(link) => link.id}
+          />
 
           <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <label className="text-sm font-medium">
-                Purchase Rate
-              </label>
-
-              <input
+            <MasterField label="Purchase Rate" htmlFor="purchase-rate" required>
+              <Input
+                id="purchase-rate"
                 type="number"
                 min="0"
                 step="0.01"
                 value={purchaseRate}
-                onChange={(event) =>
-                  setPurchaseRate(event.target.value)
-                }
-                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                onChange={(event) => setPurchaseRate(event.target.value)}
               />
-            </div>
+            </MasterField>
 
-            <div className="space-y-2">
-              <label className="text-sm font-medium">
-                Selling Rate
-              </label>
-
-              <input
+            <MasterField label="Selling Rate" htmlFor="selling-rate" required>
+              <Input
+                id="selling-rate"
                 type="number"
                 min="0"
                 step="0.01"
                 value={sellingRate}
-                onChange={(event) =>
-                  setSellingRate(event.target.value)
-                }
-                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                onChange={(event) => setSellingRate(event.target.value)}
               />
-            </div>
+            </MasterField>
           </div>
 
           <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <label className="text-sm font-medium">
-                Effective From
-              </label>
-
-              <input
-                type="date"
+            <MasterField label="Effective From" htmlFor="effective-from">
+              <MasterDatePicker
+                id="effective-from"
                 value={effectiveFrom}
-                onChange={(event) =>
-                  setEffectiveFrom(event.target.value)
-                }
-                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                onChange={setEffectiveFrom}
+                ariaLabel="Select effective from date"
               />
-            </div>
+            </MasterField>
 
-            <div className="space-y-2">
-              <label className="text-sm font-medium">
-                Effective To
-              </label>
-
-              <input
-                type="date"
+            <MasterField label="Effective To" htmlFor="effective-to">
+              <MasterDatePicker
+                id="effective-to"
                 value={effectiveTo}
-                onChange={(event) =>
-                  setEffectiveTo(event.target.value)
-                }
-                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                onChange={setEffectiveTo}
+                disabledBefore={editEffectiveFrom || undefined}
+                ariaLabel="Select effective to date"
               />
-            </div>
+            </MasterField>
           </div>
 
-          <div className="flex justify-end gap-2">
-            <Button
-              variant="outline"
-              onClick={resetForm}
-            >
-              Cancel
-            </Button>
-
-            <Button
-              onClick={handleCreate}
-              disabled={
-                selectedProductLinkId === null ||
-                !purchaseRate ||
-                !sellingRate ||
-                createProductRate.isPending
-              }
-            >
-              {createProductRate.isPending
-                ? "Adding..."
-                : "Add Rate"}
-            </Button>
-          </div>
-        </div>
+          <MasterFormFooter
+            isSubmitting={createProductRate.isPending}
+            canSubmit={
+              selectedProductLinkId !== null && !!purchaseRate && !!sellingRate
+            }
+            submitLabel="Add Rate"
+            pendingLabel="Adding..."
+            onCancel={resetForm}
+            onSubmit={handleCreate}
+          />
+        </MasterInlineForm>
       )}
 
       {distributorRates.length === 0 ? (
@@ -328,14 +282,16 @@ export function DistributorProductRatesSection({
       ) : (
         <MasterTable
           headers={[
-            { label: "Product", align: "left" },
-            { label: "Purchase Rate", align: "left" },
-            { label: "Selling Rate", align: "left" },
-            { label: "Effective From", align: "left" },
-            { label: "Effective To", align: "left" },
+            { label: "Product" },
+            { label: "Purchase Rate", align: "right" },
+            { label: "Selling Rate", align: "right" },
+            { label: "Effective From" },
+            { label: "Effective To" },
             { label: "Status", align: "center" },
-            { label: "Actions", align: "center" },
           ]}
+          hasActions
+          empty={distributorRates.length === 0}
+          emptyMessage="No distributor product rates configured."
         >
           {distributorRates.map((rate) => {
             const link = productLinks.find(
@@ -351,187 +307,128 @@ export function DistributorProductRatesSection({
                       : `Link #${rate.product_link_id}`}
                   </MasterTableCell>
 
-                  <MasterTableCell>
-                    {rate.purchase_rate}
+                  <MasterTableCell align="right" className="font-mono">
+                    ₹{Number(rate.purchase_rate).toFixed(2)}
+                  </MasterTableCell>
+
+                  <MasterTableCell align="right" className="font-mono">
+                    ₹{Number(rate.selling_rate).toFixed(2)}
                   </MasterTableCell>
 
                   <MasterTableCell>
-                    {rate.selling_rate}
+                    {formatDateForDisplay(rate.effective_from)}
                   </MasterTableCell>
 
                   <MasterTableCell>
-                    {rate.effective_from}
-                  </MasterTableCell>
-
-                  <MasterTableCell>
-                    {rate.effective_to ?? "—"}
+                    {rate.effective_to
+                      ? formatDateForDisplay(rate.effective_to)
+                      : "—"}
                   </MasterTableCell>
 
                   <MasterTableCell align="center">
-                    <Badge
-                      variant={
-                        rate.is_active
-                          ? "default"
-                          : "secondary"
-                      }
-                    >
-                      {rate.is_active
-                        ? "Active"
-                        : "Inactive"}
-                    </Badge>
+                    <MasterStatusBadge active={rate.is_active} />
                   </MasterTableCell>
 
-                  <MasterTableActions>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => handleEdit(rate)}
-                      disabled={editingRateId !== null}
-                    >
-                      Edit
-                    </Button>
-
+                  <MasterTableActions
+                    entity="rate"
+                    name={`${link ? getProductCode(link.product_id) : `link #${rate.product_link_id}`} rate`}
+                    onEdit={() => handleEdit(rate)}
+                    onDelete={() => setRateToDelete(rate)}
+                    isEditDisabled={editingRateId !== null}
+                    isDeleting={deleteProductRate.isPending}
+                  >
                     <Button
                       variant="outline"
                       size="sm"
                       onClick={() => handleToggleActive(rate)}
                       disabled={updateProductRate.isPending}
                     >
-                      {rate.is_active
-                        ? "Deactivate"
-                        : "Activate"}
-                    </Button>
-
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      onClick={() => handleDelete(rate.id)}
-                      disabled={deleteProductRate.isPending}
-                    >
-                      <Trash2 className="size-4" />
+                      {rate.is_active ? "Deactivate" : "Activate"}
                     </Button>
                   </MasterTableActions>
                 </MasterTableRow>
 
                 {editingRateId === rate.id && (
                   <MasterTableRow>
-                    <MasterTableCell
-                      colSpan={7}
-                      className="bg-muted/20"
-                    >
-                      <div className="space-y-4">
-                        <div className="flex items-center justify-between">
-                          <p className="font-medium">
-                            Edit Distributor Product Rate
-                          </p>
-
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            onClick={cancelEdit}
-                          >
-                            <X className="size-4" />
-                          </Button>
-                        </div>
-
+                    <MasterTableCell colSpan={7} className="bg-muted/20">
+                      <MasterInlineForm
+                        title="Edit Distributor Product Rate"
+                        onClose={cancelEdit}
+                        disabled={updateProductRate.isPending}
+                      >
                         <div className="grid grid-cols-2 gap-4">
-                          <div className="space-y-2">
-                            <label className="text-sm font-medium">
-                              Purchase Rate
-                            </label>
-
-                            <input
+                          <MasterField
+                            label="Purchase Rate"
+                            htmlFor={`edit-purchase-rate-${rate.id}`}
+                            required
+                          >
+                            <Input
+                              id={`edit-purchase-rate-${rate.id}`}
                               type="number"
                               min="0"
                               step="0.01"
                               value={editPurchaseRate}
                               onChange={(event) =>
-                                setEditPurchaseRate(
-                                  event.target.value,
-                                )
+                                setEditPurchaseRate(event.target.value)
                               }
-                              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
                             />
-                          </div>
+                          </MasterField>
 
-                          <div className="space-y-2">
-                            <label className="text-sm font-medium">
-                              Selling Rate
-                            </label>
-
-                            <input
+                          <MasterField
+                            label="Selling Rate"
+                            htmlFor={`edit-selling-rate-${rate.id}`}
+                            required
+                          >
+                            <Input
+                              id={`edit-selling-rate-${rate.id}`}
                               type="number"
                               min="0"
                               step="0.01"
                               value={editSellingRate}
                               onChange={(event) =>
-                                setEditSellingRate(
-                                  event.target.value,
-                                )
+                                setEditSellingRate(event.target.value)
                               }
-                              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
                             />
-                          </div>
+                          </MasterField>
                         </div>
 
                         <div className="grid grid-cols-2 gap-4">
-                          <div className="space-y-2">
-                            <label className="text-sm font-medium">
-                              Effective From
-                            </label>
-
-                            <input
-                              type="date"
+                          <MasterField
+                            label="Effective From"
+                            htmlFor={`edit-effective-from-${rate.id}`}
+                          >
+                            <MasterDatePicker
+                              id={`edit-effective-from-${rate.id}`}
                               value={editEffectiveFrom}
-                              onChange={(event) =>
-                                setEditEffectiveFrom(
-                                  event.target.value,
-                                )
-                              }
-                              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                              onChange={setEditEffectiveFrom}
+                              ariaLabel="Select effective from date"
                             />
-                          </div>
+                          </MasterField>
 
-                          <div className="space-y-2">
-                            <label className="text-sm font-medium">
-                              Effective To
-                            </label>
-
-                            <input
-                              type="date"
+                          <MasterField
+                            label="Effective To"
+                            htmlFor={`edit-effective-to-${rate.id}`}
+                          >
+                            <MasterDatePicker
+                              id={`edit-effective-to-${rate.id}`}
                               value={editEffectiveTo}
-                              onChange={(event) =>
-                                setEditEffectiveTo(
-                                  event.target.value,
-                                )
-                              }
-                              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                              onChange={setEditEffectiveTo}
+                              ariaLabel="Select effective to date"
                             />
-                          </div>
+                          </MasterField>
                         </div>
 
-                        <div className="flex justify-end gap-2">
-                          <Button
-                            variant="outline"
-                            onClick={cancelEdit}
-                          >
-                            Cancel
-                          </Button>
-
-                          <Button
-                            onClick={handleUpdate}
-                            disabled={
-                              !editPurchaseRate ||
-                              !editSellingRate ||
-                              updateProductRate.isPending
-                            }
-                          >
-                            {updateProductRate.isPending
-                              ? "Saving..."
-                              : "Save Changes"}
-                          </Button>
-                        </div>
-                      </div>
+                        <MasterFormFooter
+                          isSubmitting={updateProductRate.isPending}
+                          canSubmit={
+                            isValidRate(editPurchaseRate) &&
+                            isValidRate(editSellingRate)
+                          }
+                          submitLabel="Save Changes"
+                          onCancel={cancelEdit}
+                          onSubmit={handleUpdate}
+                        />
+                      </MasterInlineForm>
                     </MasterTableCell>
                   </MasterTableRow>
                 )}
@@ -540,6 +437,14 @@ export function DistributorProductRatesSection({
           })}
         </MasterTable>
       )}
+      <MasterConfirmDialog
+        open={rateToDelete !== null}
+        title="Delete distributor product rate"
+        description="Delete this distributor product rate? This cannot be undone."
+        isPending={deleteProductRate.isPending}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setRateToDelete(null)}
+      />
     </MasterSection>
   );
 }

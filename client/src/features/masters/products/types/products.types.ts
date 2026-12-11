@@ -1,3 +1,6 @@
+import { Group } from "../../groups/types/groups.types";
+import type { ProductOrderUnit } from "../../product-order-units/types/product-order-units.types";
+
 export interface Product {
   id: number;
   code: string;
@@ -8,14 +11,23 @@ export interface Product {
   packaging_size: string;
   packaging_unit: string;
   gst_percentage: string;
-  is_gst_inclusive: boolean;
   is_active: boolean;
   show_by_default: boolean;
   display_order: number | null;
   created_at: string;
   updated_at: string;
+
+  product_order_unit_id: number;
 }
 
+/** Shape returned by GET /api/products, /active, /:id and POST /api/products. */
+export interface ProductWithRelations extends Product {
+  master_brand: MasterBrand;
+  master_product_group: MasterProductGroup;
+  master_product_type: MasterProductType | null;
+  master_packaging_type: MasterPackagingType | null;
+  product_order_unit: ProductOrderUnit;
+}
 
 export interface MasterBrand {
   id: number;
@@ -89,6 +101,12 @@ export interface MasterPackagingType {
   created_at: string;
 }
 
+export interface MasterOrderUnitType {
+  id: number;
+  name: string;
+  created_at: string;
+}
+
 /**
  * Distributor Product Rate
  * From: ProductConfiguration.product_links[].distributor_rates[]
@@ -125,7 +143,6 @@ export interface MasterClient {
   contact: string | null;
   shop_name: string | null;
   is_active: boolean;
-  billing_group_id: number;
   delivery_group_id: number;
   owner_distributor_id: number;
   created_at: string;
@@ -180,21 +197,20 @@ export interface DistributorProcurementRule {
 /**
  * MAIN: Product Configuration Response
  * Returned from: GET /api/products/:id/configuration
- * 
+ *
  * This represents a product with all its operational relationships
  */
-export interface ProductConfiguration extends Product {
-  master_brand: MasterBrand;
+export interface ProductConfiguration extends ProductWithRelations {
   master_product_group: MasterProductGroup & {
     product_tray_rule: ProductTrayRule[];
   };
-  master_product_type: MasterProductType | null;
-  master_packaging_type: MasterPackagingType | null;
+
   procurement_rules: DistributorProcurementRule[];
+  distributor_product_priorities: DistributorProductPriority[];
   product_links: ProductLink[];
+
   configurationStatus: ConfigurationStatusDetail;
 }
-
 
 export interface CreateProductRequest {
   brand_id: number;
@@ -203,12 +219,15 @@ export interface CreateProductRequest {
   packaging_type_id?: number | null;
   packaging_size: number;
   packaging_unit: string;
+
+  product_order_unit_id: number;
+
   gst_percentage?: number;
-  is_gst_inclusive?: boolean;
   is_active?: boolean;
   show_by_default?: boolean;
   display_order?: number | null;
 }
+
 export interface CreateProductLinkRequest {
   distributor_id: number;
   product_id: number;
@@ -216,9 +235,7 @@ export interface CreateProductLinkRequest {
 }
 
 export interface UpdateProductLinkRequest {
-  distributor_id?: number;
-  product_id?: number;
-  is_active?: boolean;
+  is_active: boolean;
 }
 
 export interface CreateDistributorProductRateRequest {
@@ -226,16 +243,15 @@ export interface CreateDistributorProductRateRequest {
   purchase_rate: number;
   selling_rate: number;
   effective_from?: string;
-  effective_to?: string;
+  effective_to?: string | null;
   is_active?: boolean;
 }
 
 export interface UpdateDistributorProductRateRequest {
-  product_link_id?: number;
   purchase_rate?: number;
   selling_rate?: number;
   effective_from?: string;
-  effective_to?: string;
+  effective_to?: string | null;
   is_active?: boolean;
 }
 
@@ -244,35 +260,33 @@ export interface CreateClientProductRateRequest {
   product_link_id: number;
   selling_rate: number;
   effective_from?: string;
-  effective_to?: string;
+  effective_to?: string | null;
   is_active?: boolean;
 }
 
 export interface UpdateClientProductRateRequest {
-  client_id?: number;
-  product_link_id?: number;
   selling_rate?: number;
   effective_from?: string;
-  effective_to?: string;
+  effective_to?: string | null;
   is_active?: boolean;
 }
 
-
 export interface CreateTrayRuleRequest {
-  product_group_id?: number;
-  brand_id?: number;
-  product_type_id?: number;
-  packaging_type_id?: number;
+  product_group_id?: number | null;
+  brand_id?: number | null;
+  product_type_id?: number | null;
+  packaging_type_id?: number | null;
   tray_type_id: number;
   applies_to_packaging?: boolean;
   is_active?: boolean;
 }
 
+/** null widens a scope field back to "any"; undefined leaves it unchanged. */
 export interface UpdateTrayRuleRequest {
-  product_group_id?: number;
-  brand_id?: number;
-  product_type_id?: number;
-  packaging_type_id?: number;
+  product_group_id?: number | null;
+  brand_id?: number | null;
+  product_type_id?: number | null;
+  packaging_type_id?: number | null;
   tray_type_id?: number;
   applies_to_packaging?: boolean;
   is_active?: boolean;
@@ -294,22 +308,11 @@ export interface UpdateDistributorProcurementRuleRequest {
   is_active?: boolean;
 }
 
-export interface UpdateProductRequest
-  extends Partial<CreateProductRequest> {}
+export interface UpdateProductRequest extends Partial<CreateProductRequest> {}
 
-export type ProductsListResponse = Product[];
+export type ProductsListResponse = ProductWithRelations[];
 
-export interface ProductsQueryParams {
-  skip?: number;
-  take?: number;
-  search?: string;
-}
-
-export type ConfigurationStatus =
-  | "READY"
-  | "PARTIAL"
-  | "UNCONFIGURED";
-
+export type ConfigurationStatus = "READY" | "PARTIAL" | "UNCONFIGURED";
 
 export interface ConfigurationStatusDetail {
   status: ConfigurationStatus;
@@ -318,7 +321,7 @@ export interface ConfigurationStatusDetail {
   clientRatesConfigured: boolean; // Has ≥1 active client rate
   activeDistributorCount: number; // Count of active product_links
   missingDistributorRates: number; // Links without active rates
-  missingClientRates: number; // How many clients missing rates
+  missingClientRates: number; // Active links with no client rate effective on the evaluated date
   issues: string[]; // List of configuration issues
 }
 
@@ -331,4 +334,40 @@ export interface RateWithApplicability<T> {
   isCurrent: boolean; // effective_from <= today < effective_to
   isExpired: boolean; // effective_to < today
   isFuture: boolean; // effective_from > today
+}
+
+export interface DistributorProductPriority {
+  id: number;
+  group_id: number;
+  product_id: number;
+  distributor_id: number;
+  priority: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+
+  group: Group;
+  distributor: MasterDistributor;
+}
+
+/**
+ * Create Distributor Product Priority
+ */
+export interface CreateDistributorProductPriorityRequest {
+  group_id: number;
+  product_id: number;
+  distributor_id: number;
+  priority: number;
+  is_active?: boolean;
+}
+
+/**
+ * Update Distributor Product Priority
+ */
+export interface UpdateDistributorProductPriorityRequest {
+  group_id?: number;
+  product_id?: number;
+  distributor_id?: number;
+  priority?: number;
+  is_active?: boolean;
 }

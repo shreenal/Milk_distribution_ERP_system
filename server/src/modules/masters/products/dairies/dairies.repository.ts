@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../../prisma/prisma.service.js';
 import { CreateDairyDto } from './dto/create-dairy.dto.js';
 import { UpdateDairyDto } from './dto/update-dairy.dto.js';
+import { PrismaOrTransaction } from '../../../../types/transaction.types.js';
 
 @Injectable()
 export class DairiesRepository {
@@ -26,8 +27,8 @@ export class DairiesRepository {
     });
   }
 
-  async findById(id: number) {
-    return this.prisma.master_dairy.findUnique({
+  async findById(id: number, db: PrismaOrTransaction = this.prisma) {
+    return db.master_dairy.findUnique({
       where: { id },
     });
   }

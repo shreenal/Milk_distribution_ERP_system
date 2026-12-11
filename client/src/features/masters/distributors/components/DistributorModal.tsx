@@ -1,201 +1,183 @@
-import { useEffect, useState } from "react";
-
-import { Button } from "@/shared/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/shared/components/ui/dialog";
+import { useState, type FormEvent } from "react";
 import { Input } from "@/shared/components/ui/input";
-import { Label } from "@/shared/components/ui/label";
-
-import { useCreateDistributor } from "../mutations/useCreateDistributor";
-import { useUpdateDistributor } from "../mutations/useUpdateDistributor";
-import { useDistributorById } from "../queries/useDistributors";
+import type {
+  CreateDistributorRequest,
+  Distributor,
+} from "../types/distributors.types";
+import {
+  MasterActiveField,
+  MasterField,
+  MasterFormFooter,
+  MasterFormModal,
+} from "../../shared/components";
 
 interface DistributorModalProps {
   open: boolean;
-  distributorId: number | null;
-  onOpenChange: (open: boolean) => void;
+  distributor: Distributor | null;
+  isSubmitting?: boolean;
+  onClose: () => void;
+  onSubmit: (data: CreateDistributorRequest) => Promise<void>;
 }
 
 export function DistributorModal({
   open,
-  distributorId,
-  onOpenChange,
+  distributor,
+  isSubmitting = false,
+  onClose,
+  onSubmit,
 }: DistributorModalProps) {
-  const isEditing = distributorId !== null;
+  return (
+    // <Dialog
+    //   open={open}
+    //   onOpenChange={(value) => {
+    //     if (!value && !isSubmitting) {
+    //       onClose();
+    //     }
+    //   }}
+    // >
+    //   <DialogContent>
+    //     <DialogHeader>
+    //       <DialogTitle>
+    //         {distributor ? "Edit Distributor" : "Add Distributor"}
+    //       </DialogTitle>
+    //     </DialogHeader>
 
-  const { data: distributor, isLoading } =
-    useDistributorById(distributorId);
+    //     {/* Mounted only while open, so state is initialised once per open and
+    //         background refetches cannot overwrite what the user is typing. */}
+    //     {open && (
+    //       <DistributorForm
+    //         key={distributor?.id ?? "new"}
+    //         distributor={distributor}
+    //         isSubmitting={isSubmitting}
+    //         onClose={onClose}
+    //         onSubmit={onSubmit}
+    //       />
+    //     )}
+    //   </DialogContent>
+    // </Dialog>
+    <MasterFormModal
+      open={open}
+      title={distributor ? "Edit Distributor" : "Add Distributor"}
+      isSubmitting={isSubmitting}
+      onClose={onClose}
+    >
+      <DistributorForm
+        key={distributor?.id ?? "new"}
+        distributor={distributor}
+        isSubmitting={isSubmitting}
+        onClose={onClose}
+        onSubmit={onSubmit}
+      />
+    </MasterFormModal>
+  );
+}
 
-  const createDistributor = useCreateDistributor();
-  const updateDistributor = useUpdateDistributor(distributorId);
+type DistributorFormProps = Omit<DistributorModalProps, "open">;
 
-  const [name, setName] = useState("");
-  const [contact, setContact] = useState("");
-  const [email, setEmail] = useState("");
-  const [isActive, setIsActive] = useState(true);
+function DistributorForm({
+  distributor,
+  isSubmitting = false,
+  onClose,
+  onSubmit,
+}: DistributorFormProps) {
+  const [name, setName] = useState(distributor?.name ?? "");
+  const [contact, setContact] = useState(distributor?.contact ?? "");
+  const [email, setEmail] = useState(distributor?.email ?? "");
+  const [isActive, setIsActive] = useState(distributor?.is_active ?? true);
 
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
+  const isEditing = distributor !== null;
+  const trimmedName = name.trim();
 
-    if (distributorId === null) {
-      setName("");
-      setContact("");
-      setEmail("");
-      setIsActive(true);
-      return;
-    }
-
-    if (distributor) {
-      setName(distributor.name);
-      setContact(distributor.contact ?? "");
-      setEmail(distributor.email ?? "");
-      setIsActive(distributor.is_active);
-    }
-  }, [open, distributorId, distributor]);
-
-  const handleSubmit = async (event: React.FormEvent) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (!name.trim()) {
+    if (isSubmitting || !trimmedName) {
       return;
     }
 
-    if (isEditing) {
-      await updateDistributor.mutateAsync({
-        name: name.trim(),
-        contact: contact.trim() || null,
-        email: email.trim() || null,
-        is_active: isActive,
-      });
-    } else {
-      await createDistributor.mutateAsync({
-        name: name.trim(),
-        contact: contact.trim() || null,
-        email: email.trim() || null,
-        is_active: isActive,
-      });
-    }
-
-    onOpenChange(false);
+    // Empty optional fields are sent as null so they clear on edit; the
+    // backend DTOs skip validation for null (IsOptional).
+    await onSubmit({
+      name: trimmedName,
+      contact: contact.trim() || null,
+      email: email.trim() || null,
+      is_active: isActive,
+    });
   };
 
-  const isPending =
-    createDistributor.isPending ||
-    updateDistributor.isPending;
-
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <form onSubmit={handleSubmit}>
-          <DialogHeader>
-            <DialogTitle>
-              {isEditing
-                ? "Edit Distributor"
-                : "Add Distributor"}
-            </DialogTitle>
-          </DialogHeader>
+    <form onSubmit={handleSubmit} className="space-y-5">
+      {/* <Field>
+        <FieldLabel htmlFor="distributor-name">
+          Name <span className="text-destructive">*</span>
+        </FieldLabel> */}
+      <MasterField label="Name" htmlFor="distributor-name" required>
+        <Input
+          id="distributor-name"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          maxLength={100}
+          required
+          disabled={isSubmitting}
+          placeholder="Distributor name"
+        />
+      </MasterField>
 
-          {isEditing && isLoading ? (
-            <div className="py-6 text-center text-muted-foreground">
-              Loading distributor...
-            </div>
-          ) : (
-            <div className="space-y-4 py-4">
-              <div className="space-y-2">
-                <Label htmlFor="distributor-name">
-                  Name
-                </Label>
+      <MasterField label="Contact" htmlFor="distributor-contact">
+        <Input
+          id="distributor-contact"
+          value={contact}
+          onChange={(event) => setContact(event.target.value)}
+          maxLength={20}
+          disabled={isSubmitting}
+          placeholder="Contact number"
+        />
+      </MasterField>
 
-                <Input
-                  id="distributor-name"
-                  value={name}
-                  onChange={(event) =>
-                    setName(event.target.value)
-                  }
-                  placeholder="Distributor name"
-                  required
-                />
-              </div>
+      <MasterField label="Email" htmlFor="distributor-email">
+        <Input
+          id="distributor-email"
+          type="email"
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+          maxLength={100}
+          disabled={isSubmitting}
+          placeholder="Email address"
+        />
+      </MasterField>
 
-              <div className="space-y-2">
-                <Label htmlFor="distributor-contact">
-                  Contact
-                </Label>
+      <MasterActiveField
+        id="distributor-active"
+        checked={isActive}
+        onCheckedChange={setIsActive}
+        disabled={isSubmitting}
+        description="Inactive distributors are left out of the active list used for selection."
+      />
 
-                <Input
-                  id="distributor-contact"
-                  value={contact}
-                  onChange={(event) =>
-                    setContact(event.target.value)
-                  }
-                  placeholder="Contact number"
-                />
-              </div>
+      {/* <div className="flex justify-end gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={onClose}
+          disabled={isSubmitting}
+        >
+          Cancel
+        </Button>
 
-              <div className="space-y-2">
-                <Label htmlFor="distributor-email">
-                  Email
-                </Label>
-
-                <Input
-                  id="distributor-email"
-                  type="email"
-                  value={email}
-                  onChange={(event) =>
-                    setEmail(event.target.value)
-                  }
-                  placeholder="Email address"
-                />
-              </div>
-
-              {isEditing && (
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={isActive}
-                    onChange={(event) =>
-                      setIsActive(event.target.checked)
-                    }
-                  />
-
-                  Active
-                </label>
-              )}
-            </div>
-          )}
-
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-            >
-              Cancel
-            </Button>
-
-            <Button
-              type="submit"
-              disabled={
-                isPending ||
-                (isEditing && isLoading)
-              }
-            >
-              {isPending
-                ? "Saving..."
-                : isEditing
-                  ? "Update Distributor"
-                  : "Create Distributor"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+        <Button type="submit" disabled={isSubmitting || !trimmedName}>
+          {isSubmitting
+            ? "Saving..."
+            : isEditing
+              ? "Update Distributor"
+              : "Create Distributor"}
+        </Button>
+      </div> */}
+      <MasterFormFooter
+        isSubmitting={isSubmitting}
+        canSubmit={!!trimmedName}
+        submitLabel={isEditing ? "Update Distributor" : "Create Distributor"}
+        onCancel={onClose}
+      />
+    </form>
   );
 }

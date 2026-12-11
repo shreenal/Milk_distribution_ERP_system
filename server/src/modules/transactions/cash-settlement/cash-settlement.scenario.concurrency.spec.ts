@@ -322,7 +322,7 @@ describe('Cash Settlement – response, token, concurrency', () => {
     const c = await cs().scene({ status: 'DRAFT' });
     const cBefore = await tok(c.paperId);
     const mark = await ctx.call(
-      'post',
+      'put',
       `/papers/${c.paperId}/sheets/no-operation`,
       ctx.tokens.emp,
       { sheetIds: [c.routes[0].sheetId], noOperation: true },

@@ -6,11 +6,15 @@ import {
 import { ExpenseTypesRepository } from './expense-types.repository.js';
 import { CreateExpenseTypeDto } from './dto/create-expense-type.dto.js';
 import { UpdateExpenseTypeDto } from './dto/update-expense-type.dto.js';
+import { PrismaService } from '../../../../prisma/prisma.service.js';
+import { PrismaOrTransaction } from '../../../../types/transaction.types.js';
+import { runSerializableTransaction } from '../../../../common/transactions/transaction-runner.js';
 
 @Injectable()
 export class ExpenseTypesService {
   constructor(
     private readonly expenseTypesRepository: ExpenseTypesRepository,
+    private readonly prisma: PrismaService,
   ) {}
 
   async findAll() {
@@ -21,8 +25,8 @@ export class ExpenseTypesService {
     return this.expenseTypesRepository.findActive();
   }
 
-  async findById(id: number) {
-    const expenseType = await this.expenseTypesRepository.findById(id);
+  async findById(id: number, db?: PrismaOrTransaction) {
+    const expenseType = await this.expenseTypesRepository.findById(id, db);
 
     if (!expenseType) {
       throw new NotFoundException(`Expense Type with ID ${id} not found.`);
@@ -44,21 +48,29 @@ export class ExpenseTypesService {
   }
 
   async update(id: number, dto: UpdateExpenseTypeDto) {
-    await this.findById(id);
+    // HI-1 / OD-10.12: the usage guard and the write are one transaction.
+    return runSerializableTransaction(this.prisma, async (tx) => {
+      const existing = await this.findById(id, tx);
 
-    if (dto.name) {
-      const existingExpenseType = await this.expenseTypesRepository.findByName(
-        dto.name,
-      );
-
-      if (existingExpenseType && existingExpenseType.id !== id) {
-        throw new ConflictException(
-          `Expense Type '${dto.name}' already exists.`,
+      if (dto.name && dto.name !== existing.name) {
+        if ((await this.expenseTypesRepository.countUsage(id, tx)) > 0) {
+          throw new ConflictException(
+            'Expense type name cannot change once it appears in route expenses. Create a new expense type and deactivate this one instead.',
+          );
+        }
+        const duplicate = await this.expenseTypesRepository.findByName(
+          dto.name,
+          tx,
         );
+        if (duplicate && duplicate.id !== id) {
+          throw new ConflictException(
+            `Expense Type '${dto.name}' already exists.`,
+          );
+        }
       }
-    }
 
-    return this.expenseTypesRepository.update(id, dto);
+      return this.expenseTypesRepository.update(id, dto, tx);
+    });
   }
 
   async delete(id: number) {

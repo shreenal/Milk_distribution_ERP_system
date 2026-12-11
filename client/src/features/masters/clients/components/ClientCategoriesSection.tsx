@@ -1,71 +1,129 @@
+import { useState } from "react";
 import { Trash2 } from "lucide-react";
 
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 
+import { getApiErrorMessage } from "@/shared/api/error";
+import { useDistributorsActive } from "@/features/masters/distributors/queries/useDistributors";
+import { useActiveProcurementRules } from "@/features/masters/distributors/queries/useProcurementRules";
 import { MasterSection } from "../../shared/components/MasterSection";
+import {
+  MasterTable,
+  MasterTableActions,
+  MasterTableCell,
+  MasterTableRow,
+  MasterStatusBadge,
+} from "../../shared/components";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/shared/components/ui/select";
 
 import { useCreateClientCategory } from "../mutations/useCreateClientCategory";
+import { useUpdateClientCategory } from "../mutations/useUpdateClientCategory";
 import { useDeleteClientCategory } from "../mutations/useDeleteClientCategory";
 import { useClientCategoriesByClient } from "../queries/useClientCategories";
 import type { SupplyCategory } from "../types/client.types";
-import { MasterTable, MasterTableActions, MasterTableCell, MasterTableRow } from "../../shared/components";
 
 interface ClientCategoriesSectionProps {
   clientId: number;
-  onClose: () => void;
 }
 
-const categories: SupplyCategory[] = [
-  "MILK",
-  "NON_MILK",
-];
+const categories: SupplyCategory[] = ["MILK", "NON_MILK"];
 
 export function ClientCategoriesSection({
   clientId,
 }: ClientCategoriesSectionProps) {
+  const [pendingSuppliers, setPendingSuppliers] = useState<
+    Partial<Record<SupplyCategory, number>>
+  >({});
   const {
     data: clientCategories = [],
-    isLoading,
+    isLoading: isCategoriesLoading,
     isError,
+    error,
   } = useClientCategoriesByClient(clientId);
 
+  const { data: distributors = [], isLoading: isDistributorsLoading } =
+    useDistributorsActive();
+
   const createCategory = useCreateClientCategory();
+  const updateCategory = useUpdateClientCategory();
   const deleteCategory = useDeleteClientCategory();
 
-  const hasCategory = (category: SupplyCategory) =>
-    clientCategories.some(
-      (item) => item.category === category,
+  const { data: activeRules = [] } = useActiveProcurementRules();
+  const getCategory = (category: SupplyCategory) =>
+    clientCategories.find((item) => item.category === category);
+
+  // Backend: a supplier needs an active procurement rule for the category.
+  const suppliersFor = (category: SupplyCategory, currentId?: number) =>
+    distributors.filter(
+      (d) =>
+        d.id === currentId ||
+        activeRules.some(
+          (r) => r.distributor_id === d.id && r.category === category,
+        ),
     );
 
-  const handleToggle = async (
+  // The mutation hooks show the error toast; swallow here so a failed call is
+  // not an unhandled rejection.
+  const handleSupplierChange = async (
     category: SupplyCategory,
+    supplierDistributorId: number,
   ) => {
-    const existing = clientCategories.find(
-      (item) => item.category === category,
-    );
+    try {
+      await updateCategory.mutateAsync({
+        clientId,
+        category,
+        data: {
+          supplier_distributor_id: supplierDistributorId,
+        },
+      });
+    } catch {
+      // handled by the hook
+    }
+  };
 
-    if (existing) {
+  const handleAdd = async (
+    category: SupplyCategory,
+    supplierDistributorId: number,
+  ) => {
+    try {
+      await createCategory.mutateAsync({
+        client_id: clientId,
+        category,
+        supplier_distributor_id: supplierDistributorId,
+      });
+
+      setPendingSuppliers((current) => {
+        const next = { ...current };
+        delete next[category];
+        return next;
+      });
+    } catch {
+      // handled by the hook
+    }
+  };
+
+  const handleRemove = async (category: SupplyCategory) => {
+    try {
       await deleteCategory.mutateAsync({
         clientId,
         category,
       });
-
-      return;
+    } catch {
+      // handled by the hook
     }
-
-    await createCategory.mutateAsync({
-      client_id: clientId,
-      category,
-    });
   };
 
-  if (isLoading) {
+  if (isCategoriesLoading || isDistributorsLoading) {
     return (
       <MasterSection title="Purchase Categories">
-        <p className="text-sm text-muted-foreground">
-          Loading categories...
-        </p>
+        <p className="text-sm text-muted-foreground">Loading categories...</p>
       </MasterSection>
     );
   }
@@ -74,7 +132,7 @@ export function ClientCategoriesSection({
     return (
       <MasterSection title="Purchase Categories">
         <p className="text-sm text-destructive">
-          Failed to load client categories.
+          {getApiErrorMessage(error, "Failed to load client categories.")}
         </p>
       </MasterSection>
     );
@@ -83,58 +141,109 @@ export function ClientCategoriesSection({
   return (
     <MasterSection
       title="Purchase Categories"
-      description="Select the product categories this client is authorized to purchase."
+      description="Select the product categories this client is authorized to purchase and assign the supplier for each category."
     >
       <MasterTable
         headers={[
           { label: "Category" },
-          { label: "Status" },
-          {
-            label: "Actions",
-            align: "center",
-            className: "w-[140px]",
-          },
+          { label: "Supplier" },
+          { label: "Status", align: "center" },
         ]}
+        hasActions
         empty={categories.length === 0}
         emptyMessage="No purchase categories configured."
       >
         {categories.map((category) => {
-          const selected = hasCategory(category);
+          const clientCategory = getCategory(category);
+          const selected = !!clientCategory;
 
           return (
             <MasterTableRow key={category}>
               <MasterTableCell className="font-medium">
-                <Badge
-                  variant={
-                    selected
-                      ? "default"
-                      : "secondary"
-                  }
-                >
+                <Badge variant={selected ? "default" : "secondary"}>
                   {category}
                 </Badge>
               </MasterTableCell>
 
               <MasterTableCell>
-                {selected
-                  ? "Authorized"
-                  : "Not authorized"}
+                <Select
+                  value={
+                    selected
+                      ? String(clientCategory.supplier_distributor_id)
+                      : pendingSuppliers[category]
+                        ? String(pendingSuppliers[category])
+                        : ""
+                  }
+                  onValueChange={(value) => {
+                    if (!value) {
+                      return;
+                    }
+
+                    const supplierId = Number(value);
+
+                    if (selected) {
+                      void handleSupplierChange(category, supplierId);
+                    } else {
+                      setPendingSuppliers((current) => ({
+                        ...current,
+                        [category]: supplierId,
+                      }));
+                    }
+                  }}
+                  disabled={
+                    selected
+                      ? updateCategory.isPending
+                      : createCategory.isPending
+                  }
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Select supplier" />
+                  </SelectTrigger>
+
+                  <SelectContent>
+                    {suppliersFor(
+                      category,
+                      clientCategory?.supplier_distributor_id,
+                    ).map((distributor) => (
+                      <SelectItem
+                        key={distributor.id}
+                        value={String(distributor.id)}
+                      >
+                        {distributor.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </MasterTableCell>
+
+              <MasterTableCell align="center">
+                <MasterStatusBadge
+                  active={selected}
+                  activeLabel="Authorized"
+                  inactiveLabel="Not authorized"
+                />
               </MasterTableCell>
 
               <MasterTableActions>
                 <Button
-                  variant={
-                    selected
-                      ? "destructive"
-                      : "outline"
-                  }
+                  variant={selected ? "destructive" : "outline"}
                   size="sm"
-                  onClick={() =>
-                    handleToggle(category)
-                  }
+                  onClick={() => {
+                    if (selected) {
+                      void handleRemove(category);
+                      return;
+                    }
+
+                    const supplierId = pendingSuppliers[category];
+
+                    if (supplierId) {
+                      void handleAdd(category, supplierId);
+                    }
+                  }}
                   disabled={
-                    createCategory.isPending ||
-                    deleteCategory.isPending
+                    selected
+                      ? deleteCategory.isPending
+                      : createCategory.isPending || !pendingSuppliers[category]
                   }
                 >
                   {selected ? (

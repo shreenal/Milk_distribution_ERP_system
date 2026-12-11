@@ -9,10 +9,32 @@ import {
 } from '../../../generated/prisma/client.js';
 import { PrismaOrTransaction } from '../../../types/transaction.types.js';
 import { PROPAGATION_OUTBOX_STATUS } from '../propagation-queue/propagation-queue.constants.js';
-import { PAPER_AUDIT_LIST_LIMIT } from './paper.constants.js';
+import {
+  PAPER_AUDIT_LIST_LIMIT,
+  PAPER_VOIDED_LIST_LIMIT,
+} from './paper.constants.js';
 
 export const PAPER_LIST_DEFAULT_PAGE_SIZE = 50;
 export const PAPER_LIST_MAX_PAGE_SIZE = 200;
+
+// PA-5.7: all optional; an empty object is the old behaviour (newest first, no filter).
+export type PaperListFilters = {
+  status?: OrderPaperStatus;
+  from?: Date; // inclusive, UTC-midnight calendar date
+  to?: Date; // inclusive
+  order?: 'asc' | 'desc';
+};
+
+// PA-20.6
+export type PaperAuditFilters = {
+  action?: PaperAuditAction;
+  userId?: number;
+  beforeId?: number;
+  limit?: number;
+  paperId?: number; // PA-20.8: cross-paper log only
+  from?: Date; // PA-20.8: instants, inclusive
+  to?: Date; // exclusive
+};
 
 // PA-20: one audit entry per Paper action.
 export type PaperAuditEntry = {
@@ -25,6 +47,17 @@ export type PaperAuditEntry = {
   details?: Prisma.InputJsonValue;
 };
 
+// PA-21
+export type PaperVoidEntry = {
+  paperId: number;
+  orderDate: Date;
+  saleDate: Date;
+  status: OrderPaperStatus;
+  reason: string;
+  userId: number;
+  details?: Prisma.InputJsonValue;
+};
+
 @Injectable()
 export class PaperRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -32,21 +65,72 @@ export class PaperRepository {
   async findAllPapers(
     page = 1,
     pageSize = PAPER_LIST_DEFAULT_PAGE_SIZE,
+    filters: PaperListFilters = {},
     db: PrismaOrTransaction = this.prisma,
   ) {
     const take = Math.min(Math.max(pageSize, 1), PAPER_LIST_MAX_PAGE_SIZE);
     const skip = (Math.max(page, 1) - 1) * take;
 
+    const where: Prisma.order_paperWhereInput = {
+      ...(filters.status ? { status: filters.status } : {}),
+      ...(filters.from || filters.to
+        ? {
+            sale_date: {
+              ...(filters.from ? { gte: filters.from } : {}),
+              ...(filters.to ? { lte: filters.to } : {}),
+            },
+          }
+        : {}),
+    };
+
     const [papers, total] = await Promise.all([
       db.order_paper.findMany({
-        orderBy: { sale_date: 'desc' },
+        where,
+        orderBy: { sale_date: filters.order ?? 'desc' },
         take,
         skip,
       }),
-      db.order_paper.count(),
+      db.order_paper.count({ where }),
     ]);
 
     return { papers, total, page: Math.max(page, 1), pageSize: take };
+  }
+
+  // PA-5.8: sheet counts for a page of papers, one query. Every requested id
+  // is present in the result (0 / 0 when it has no sheet).
+  async countSheetsForPapers(
+    paperIds: number[],
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    const result: Record<number, { total: number; noOperation: number }> = {};
+    for (const id of paperIds) result[id] = { total: 0, noOperation: 0 };
+
+    const rows = await db.order_sheet.groupBy({
+      by: ['order_paper_id', 'no_operation'],
+      where: { order_paper_id: { in: paperIds } },
+      _count: { _all: true },
+    });
+
+    for (const row of rows) {
+      result[row.order_paper_id].total += row._count._all;
+      if (row.no_operation) {
+        result[row.order_paper_id].noOperation += row._count._all;
+      }
+    }
+
+    return result;
+  }
+
+  // PA-10.9: the propagation outbox has no relation to order_paper, so the
+  // problems list looks the papers up separately.
+  async findPapersByIds(
+    paperIds: number[],
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.order_paper.findMany({
+      where: { id: { in: paperIds } },
+      select: { id: true, sale_date: true, status: true },
+    });
   }
 
   async findPaperBySaleDate(
@@ -188,7 +272,7 @@ export class PaperRepository {
 
   async generateOrderSheets(
     paperId: number,
-    groups: { id: number; delivery_session: DeliverySession }[],
+    groups: { id: number; name: string; delivery_session: DeliverySession }[],
     db: PrismaOrTransaction = this.prisma,
   ) {
     return db.order_sheet.createMany({
@@ -196,6 +280,8 @@ export class PaperRepository {
         order_paper_id: paperId,
 
         group_id: group.id,
+        // HI-1: frozen for good; a later group rename never reaches this sheet.
+        group_name: group.name,
         delivery_session: group.delivery_session,
       })),
       skipDuplicates: true,
@@ -345,10 +431,29 @@ export class PaperRepository {
     });
   }
 
-  async listAuditLog(paperId: number, db: PrismaOrTransaction = this.prisma) {
+  async listAuditLog(
+    paperId: number | null,
+    filters: PaperAuditFilters = {},
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    const scope = paperId ?? filters.paperId;
     return db.paper_audit_log.findMany({
-      where: { order_paper_id: paperId },
+      where: {
+        ...(scope !== undefined ? { order_paper_id: scope } : {}),
+        ...(filters.action ? { action: filters.action } : {}),
+        ...(filters.userId ? { user_id: filters.userId } : {}),
+        ...(filters.beforeId ? { id: { lt: filters.beforeId } } : {}),
+        ...(filters.from || filters.to
+          ? {
+              created_at: {
+                ...(filters.from ? { gte: filters.from } : {}),
+                ...(filters.to ? { lt: filters.to } : {}),
+              },
+            }
+          : {}),
+      },
       include: {
+        order_paper: { select: { id: true, sale_date: true } },
         user: {
           select: {
             id: true,
@@ -359,7 +464,80 @@ export class PaperRepository {
         },
       },
       orderBy: { id: 'desc' },
-      take: PAPER_AUDIT_LIST_LIMIT,
+      take: Math.min(
+        Math.max(filters.limit ?? PAPER_AUDIT_LIST_LIMIT, 1),
+        PAPER_AUDIT_LIST_LIMIT,
+      ),
+    });
+  }
+
+  // PA-5.11: not finalized and sale date before `before`.
+  async listStuckPapers(
+    before: Date,
+    limit: number,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.order_paper.findMany({
+      where: {
+        status: { not: OrderPaperStatus.FINALIZED },
+        sale_date: { lt: before },
+      },
+      orderBy: { sale_date: 'asc' },
+      take: limit,
+    });
+  }
+
+  // PA-21: what a void would destroy. Only an empty shell may be voided.
+  async countPaperActivity(
+    paperId: number,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    const [orderLines, collections, allocations] = await Promise.all([
+      db.order_sheet_items.count({
+        where: { order_sheet: { order_paper_id: paperId } },
+      }),
+      db.client_collection.count({
+        where: { order_sheet: { order_paper_id: paperId } },
+      }),
+      db.vehicle_allocation.count({
+        where: { vehicle_allocation_paper: { order_paper_id: paperId } },
+      }),
+    ]);
+    return { orderLines, collections, allocations };
+  }
+
+  async deletePropagationRows(
+    paperId: number,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.propagation_outbox.deleteMany({ where: { paper_id: paperId } });
+  }
+
+  async deletePaper(paperId: number, db: PrismaOrTransaction = this.prisma) {
+    return db.order_paper.delete({ where: { id: paperId } });
+  }
+
+  async createVoidLog(
+    entry: PaperVoidEntry,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.paper_void_log.create({
+      data: {
+        paper_id: entry.paperId,
+        order_date: entry.orderDate,
+        sale_date: entry.saleDate,
+        status: entry.status,
+        reason: entry.reason,
+        user_id: entry.userId,
+        details: entry.details,
+      },
+    });
+  }
+
+  async listVoidLog(db: PrismaOrTransaction = this.prisma) {
+    return db.paper_void_log.findMany({
+      orderBy: { id: 'desc' },
+      take: PAPER_VOIDED_LIST_LIMIT,
     });
   }
 }

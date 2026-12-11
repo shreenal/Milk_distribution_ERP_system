@@ -14,19 +14,19 @@ Decision IDs (`CS-n`) are stable. Cite them in code comments, PRs and reviews. S
 
 ## 0. Glossary
 
-| Term | Meaning |
-|---|---|
-| Paper | `order_paper`: one per business day. Cash settlement hangs off the paper. |
-| Route / sheet | One delivery group's sheet on the paper (`order_sheet`). |
-| Route cash | Sum of `client_collection.cash_collection` over every collection row of the route, MILK and NON_MILK together. |
-| Route net cash | Route cash minus the route's expenses. |
-| Denominations | Counts of ₹2000, 500, 200, 100, 50, 20, 10 notes plus `coins` as a rupee amount (not a count). |
-| Route settlement | `cash_route_settlement`: one per route. Holds the counted denominations and owns the route's expenses. |
-| Direct collection | Cash an employee collected outside any route. One per employee per paper. |
-| Bank deposit | Cash taken to a bank. Several per paper, several per bank allowed. |
-| Office cash | Total route net cash plus total direct collections. |
-| Concurrency token | `order_paper.updated_at`, exposed as `cashSettlementUpdatedAt` and sent back as `expectedUpdatedAt`. |
-| Submission gate | The checks run when the paper is submitted or finalized (Section 12). |
+| Term              | Meaning                                                                                                        |
+| ----------------- | -------------------------------------------------------------------------------------------------------------- |
+| Paper             | `order_paper`: one per business day. Cash settlement hangs off the paper.                                      |
+| Route / sheet     | One delivery group's sheet on the paper (`order_sheet`).                                                       |
+| Route cash        | Sum of `client_collection.cash_collection` over every collection row of the route, MILK and NON_MILK together. |
+| Route net cash    | Route cash minus the route's expenses.                                                                         |
+| Denominations     | Counts of ₹2000, 500, 200, 100, 50, 20, 10 notes plus `coins` as a rupee amount (not a count).                 |
+| Route settlement  | `cash_route_settlement`: one per route. Holds the counted denominations and owns the route's expenses.         |
+| Direct collection | Cash an employee collected outside any route. One per employee per paper.                                      |
+| Bank deposit      | Cash taken to a bank. Several per paper, several per bank allowed.                                             |
+| Office cash       | Total route net cash plus total direct collections.                                                            |
+| Concurrency token | `order_paper.updated_at`, exposed as `cashSettlementUpdatedAt` and sent back as `expectedUpdatedAt`.           |
+| Submission gate   | The checks run when the paper is submitted or finalized (Section 12).                                          |
 
 ---
 
@@ -44,13 +44,13 @@ Decision IDs (`CS-n`) are stable. Cite them in code comments, PRs and reviews. S
 
 **CS-2.1 Status matrix (binding; answered by the workflow service):**
 
-| Paper status | Route expenses | Route denominations | Direct collections | Bank deposits |
-|---|---|---|---|---|
-| DRAFT | No | No | No | No |
-| NIGHT_SUBMITTED | Yes | Yes | Yes | Yes |
-| MORNING_SUBMITTED | No | No | No | No |
-| FINALIZED | No | No | No | No |
-| REOPENED | Yes | Yes | No | No |
+| Paper status      | Route expenses | Route denominations | Direct collections | Bank deposits |
+| ----------------- | -------------- | ------------------- | ------------------ | ------------- |
+| DRAFT             | No             | No                  | No                 | No            |
+| NIGHT_SUBMITTED   | Yes            | Yes                 | Yes                | Yes           |
+| MORNING_SUBMITTED | No             | No                  | No                 | No            |
+| FINALIZED         | No             | No                  | No                 | No            |
+| REOPENED          | Yes            | Yes                 | No                 | No            |
 
 The same flags are returned as `workflow.permissions` on the read endpoint.
 
@@ -95,6 +95,8 @@ Each `routeSettlements` row: route cash, expense total, net cash, denomination t
 **CS-4.4 `submission` (binding, S34).** `{ ready, routeMismatches[], depositProblems[] }` is computed live with the same checks as the submission gate (Section 12). It lets the screen distinguish a saved draft from a paper that would pass submission. It never blocks anything.
 
 **CS-4.5** A missing paper is 404 `Paper not found`.
+
+**CS-4.6 Route names are read from the sheet (binding, HI-1).** `routeName` comes from `order_sheet.group_name`, frozen when the sheet was generated, not from the live group. Renaming a group never changes a past or current paper's route name. Expense type, bank and employee names are live but locked once used (HI-1), so they cannot change either. The `master_group` flags (`is_active`) are still read live (CS-4.2).
 
 ---
 
@@ -224,21 +226,21 @@ The paper workflow decides when these run. This module only provides the checks.
 
 **CS-12.4 Which paper transition runs what (as called today).** Morning submit runs CS-12.2 and CS-12.3. **Amended (PA-8.3, PA-8.9):** re-finalizing a REOPENED paper no longer runs CS-12.2, CS-12.3 or CS-12.5 as gates. Paper reports the same findings as non-blocking warnings (`Cash settlement: ...`) in the finalize response and audit entry.
 
-**CS-12.5 Reopened paper reconciles route by route (S10; superseded by PA-8.3, the gate is no longer called by Paper).** The method `validateReconciliationOnFinalize` would require every route of a REOPENED paper to reconcile (CS-12.2). An error on one route can no longer hide behind the opposite error on another. Failure: 400 `{ message: "Cash settlement no longer reconciles after reopening. Route denominations must be re-entered before finalizing.", details[] }`. For any other status this check does nothing. *(Amendment, PA-8.3: Paper no longer calls this gate. On a REOPENED paper a client's cash can change while the counted notes cannot, and direct collections and deposits are frozen (CS-2.4), so a route can legitimately not match and the deposit checks could fail with no way to fix them. The difference is still shown in `summary.reconciliationDifference` (CS-3.6) and reported as a warning at re-finalize. The method `validateReconciliationOnFinalize` remains in the code, unused by Paper.)*
+**CS-12.5 Reopened paper reconciles route by route (S10; superseded by PA-8.3, the gate is no longer called by Paper).** The method `validateReconciliationOnFinalize` would require every route of a REOPENED paper to reconcile (CS-12.2). An error on one route can no longer hide behind the opposite error on another. Failure: 400 `{ message: "Cash settlement no longer reconciles after reopening. Route denominations must be re-entered before finalizing.", details[] }`. For any other status this check does nothing. _(Amendment, PA-8.3: Paper no longer calls this gate. On a REOPENED paper a client's cash can change while the counted notes cannot, and direct collections and deposits are frozen (CS-2.4), so a route can legitimately not match and the deposit checks could fail with no way to fix them. The difference is still shown in `summary.reconciliationDifference` (CS-3.6) and reported as a warning at re-finalize. The method `validateReconciliationOnFinalize` remains in the code, unused by Paper.)_
 
 ---
 
 ## 13. HTTP Status Conventions
 
-| Situation | Status |
-|---|---|
-| Invalid shape, caps, duplicates, unknown ids, invalid sheet / expense type / bank / employee, wrong paper status, submission gate failure | 400 |
-| Missing or malformed `expectedUpdatedAt` | 400 |
-| Paper not found | 404 (S20, applied in part) |
-| Stale token, explicit null token, serialization retry exhausted | 409 |
-| Not authenticated / lacks role | 401 / 403 |
-| Throttled | 429 |
-| Successful save | 200 (CS-11.2) |
+| Situation                                                                                                                                 | Status                     |
+| ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| Invalid shape, caps, duplicates, unknown ids, invalid sheet / expense type / bank / employee, wrong paper status, submission gate failure | 400                        |
+| Missing or malformed `expectedUpdatedAt`                                                                                                  | 400                        |
+| Paper not found                                                                                                                           | 404 (S20, applied in part) |
+| Stale token, explicit null token, serialization retry exhausted                                                                           | 409                        |
+| Not authenticated / lacks role                                                                                                            | 401 / 403                  |
+| Throttled                                                                                                                                 | 429                        |
+| Successful save                                                                                                                           | 200 (CS-11.2)              |
 
 **CS-13.1** A missing paper is 404 `Paper not found`, as in OD-14.1, CD-3.2, VA-3.1 and PD-55.
 
@@ -250,22 +252,25 @@ The paper workflow decides when these run. This module only provides the checks.
 
 **CS-14.1 Unused columns removed (binding, S18, CS-16.3).** `remarks` is removed from `cash_route_expense`, `cash_direct_collection` and `cash_bank_deposit`, and `deposit_reference` is removed from `cash_bank_deposit`. Existing text in these columns is deleted by the migration (`migration.sql`). Same decision as CD-1.3. Nothing in the module read or wrote these columns.
 
-
 **CS-14.2 Destructive migration.** The migration drops four columns. Take a backup first.
+
+**CS-14.3 Data (binding).** `order_sheet.group_name` (required) holds the route name at generation. Migration `20261205_historical_integrity` backfills older sheets from the group's current name.
+
+**CS-14.4 Change audit (binding, new, H-3).** Every save that changes something (never a no-op, CS-10.5) writes one row to `change_audit_log` in the same transaction: entity `cash_settlement`, the paper, the acting user, `action` `SAVE_ROUTE_EXPENSES`, `SAVE_ROUTE_DENOMINATIONS`, `SAVE_DIRECT_COLLECTIONS` or `SAVE_BANK_DEPOSITS`, and the submitted payload as `details`. The state before the save is not stored (the diff is planned inside the repository); it is reconstructable from the previous audit rows. The table has no relations, so rows survive the deletion of the paper or the user. This is not a Paper audit (PA-20) and is not shown by the Paper audit endpoints.
 
 ---
 
 ## 15. Review decisions NOT applied (flagged)
 
-| ID | Decision | Why it was not applied | What is needed |
-|---|---|---|---|
-| S12 | Block expense saves that make route net cash negative, unless a managerial override | Saving is permissive and the gate is strict in the other modules (VA-5.12). Route cash can still change after the expense is entered (morning collections, reopen corrections), so a hard check makes the order of entry matter. No module has a managerial override, and VA-1.2 says administrators cannot bypass rules. A negative net already blocks submission (CS-12.2). | Decide whether a non-blocking warning is enough, and define who may override and how it is recorded. |
-| S14 | Consolidate repeated expense types on one route | Every other module REJECTS duplicate keys (OD-5.6, CD-5.5, VA-5.11, PD duplicate entries) and never merges them silently. The alternative offered (justifications) needs the remarks field that S18 removes. Repeated lines stay allowed. | Decide: keep allowing repeats, or reject them (the consistent choice). |
-| S16 | Round expense and coin decimals in code | All other modules reject more than 2 decimals and never round (OD-5.2, CD-5.3, VA-4.1, PD-27). Rounding in code would contradict that. The database rounding in CS-5.5 stays. | Decide whether to reject more than 2 decimals, as the other modules do. |
-| S20 (part) | 403 for blocked workflow transitions, 422 for validation failures | Every other module returns 400 for both (OD-2.4, CD-2.3, VA-2.3, PD-52, and the HTTP tables). The 404 part IS applied (CS-13.1). | Decide whether to change the convention for all modules together. |
-| S21 | Administrative adjustment workflow for direct collections and deposits after a reopen | Reopen corrects delivery results only (OD-2.3, VA-2.4). The change needs the shared workflow service and a new mechanism that is not defined, and VA-1.2 forbids administrator bypasses. | Define the mechanism and who may use it; decide for all modules. |
-| S35 | Jittered backoff and smaller locked scope for retries | The retry helper is shared by every module and the retry policy (max 3 attempts) is a binding decision elsewhere (OD-6.2, VA-5.2). It cannot be changed inside this module. | Decide as a cross-module change. |
-| S36 | Replace the timestamp token with an integer version column | Every other module uses a timestamp token with the clock-safe helper (OD-12, CD-9, VA-9, PD-12 / PD-58). One module on a different mechanism breaks the shared contract. | Decide as a cross-module change. |
+| ID         | Decision                                                                              | Why it was not applied                                                                                                                                                                                                                                                                                                                                                        | What is needed                                                                                       |
+| ---------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| S12        | Block expense saves that make route net cash negative, unless a managerial override   | Saving is permissive and the gate is strict in the other modules (VA-5.12). Route cash can still change after the expense is entered (morning collections, reopen corrections), so a hard check makes the order of entry matter. No module has a managerial override, and VA-1.2 says administrators cannot bypass rules. A negative net already blocks submission (CS-12.2). | Decide whether a non-blocking warning is enough, and define who may override and how it is recorded. |
+| S14        | Consolidate repeated expense types on one route                                       | Every other module REJECTS duplicate keys (OD-5.6, CD-5.5, VA-5.11, PD duplicate entries) and never merges them silently. The alternative offered (justifications) needs the remarks field that S18 removes. Repeated lines stay allowed.                                                                                                                                     | Decide: keep allowing repeats, or reject them (the consistent choice).                               |
+| S16        | Round expense and coin decimals in code                                               | All other modules reject more than 2 decimals and never round (OD-5.2, CD-5.3, VA-4.1, PD-27). Rounding in code would contradict that. The database rounding in CS-5.5 stays.                                                                                                                                                                                                 | Decide whether to reject more than 2 decimals, as the other modules do.                              |
+| S20 (part) | 403 for blocked workflow transitions, 422 for validation failures                     | Every other module returns 400 for both (OD-2.4, CD-2.3, VA-2.3, PD-52, and the HTTP tables). The 404 part IS applied (CS-13.1).                                                                                                                                                                                                                                              | Decide whether to change the convention for all modules together.                                    |
+| S21        | Administrative adjustment workflow for direct collections and deposits after a reopen | Reopen corrects delivery results only (OD-2.3, VA-2.4). The change needs the shared workflow service and a new mechanism that is not defined, and VA-1.2 forbids administrator bypasses.                                                                                                                                                                                      | Define the mechanism and who may use it; decide for all modules.                                     |
+| S35        | Jittered backoff and smaller locked scope for retries                                 | The retry helper is shared by every module and the retry policy (max 3 attempts) is a binding decision elsewhere (OD-6.2, VA-5.2). It cannot be changed inside this module.                                                                                                                                                                                                   | Decide as a cross-module change.                                                                     |
+| S36        | Replace the timestamp token with an integer version column                            | Every other module uses a timestamp token with the clock-safe helper (OD-12, CD-9, VA-9, PD-12 / PD-58). One module on a different mechanism breaks the shared contract.                                                                                                                                                                                                      | Decide as a cross-module change.                                                                     |
 
 ---
 
@@ -273,86 +278,88 @@ The paper workflow decides when these run. This module only provides the checks.
 
 **Still open**
 
-| ID | Item | Current behavior |
-|---|---|---|
+| ID      | Item                                                                                                                                            | Current behavior                                     |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
 | CS-16.1 | The caps in CS-5.2 to CS-5.4 (100,000 notes, 100,000 coins, 10,000,000 expense) are placeholders. The business owner will set the real numbers. | They live in one constant, `CASH_SETTLEMENT_LIMITS`. |
 
 **Resolved (IDs kept so references stay stable)**
 
-| ID | Resolution | Applied as |
-|---|---|---|
-| CS-16.2 | Only `cash_collection` is route cash. Confirmed correct. | CS-3.1 |
-| CS-16.3 | `deposit_reference` removed. | CS-9.4, CS-14.1 |
-| CS-16.4 | Checked against the code: settlement records for every route made "counted" and "never counted" look the same and made route visibility depend on unrelated saves. Changed: a record is created only for a route that receives a new expense line. Operations was not consulted. | CS-6.5 |
-| CS-16.5 | No carry-forward mechanism is required. | CS-3.7 |
-| CS-16.6 | Rule defined: a route of an inactive group is hidden unless it has money recorded. Cancelled and suspended states do not exist in the data model. | CS-4.2, CS-4.2a |
-| CS-16.7 | A no-op save no longer advances the token. | CS-10.5 |
-| CS-16.8 | The ₹0.005 tolerance is kept (same as VA-8.2). | CS-12.2 |
-| CS-16.9 | The bankable pool is route denominations plus direct collections only. Verified in the code: nothing else feeds it. | CS-12.3 |
-| CS-16.10 | The live `submission` block must be shown prominently by the frontend. Backend support exists (CS-4.4). The display itself is a frontend requirement. | CS-4.4, Section 18 |
+| ID       | Resolution                                                                                                                                                                                                                                                                       | Applied as         |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| CS-16.2  | Only `cash_collection` is route cash. Confirmed correct.                                                                                                                                                                                                                         | CS-3.1             |
+| CS-16.3  | `deposit_reference` removed.                                                                                                                                                                                                                                                     | CS-9.4, CS-14.1    |
+| CS-16.4  | Checked against the code: settlement records for every route made "counted" and "never counted" look the same and made route visibility depend on unrelated saves. Changed: a record is created only for a route that receives a new expense line. Operations was not consulted. | CS-6.5             |
+| CS-16.5  | No carry-forward mechanism is required.                                                                                                                                                                                                                                          | CS-3.7             |
+| CS-16.6  | Rule defined: a route of an inactive group is hidden unless it has money recorded. Cancelled and suspended states do not exist in the data model.                                                                                                                                | CS-4.2, CS-4.2a    |
+| CS-16.7  | A no-op save no longer advances the token.                                                                                                                                                                                                                                       | CS-10.5            |
+| CS-16.8  | The ₹0.005 tolerance is kept (same as VA-8.2).                                                                                                                                                                                                                                   | CS-12.2            |
+| CS-16.9  | The bankable pool is route denominations plus direct collections only. Verified in the code: nothing else feeds it.                                                                                                                                                              | CS-12.3            |
+| CS-16.10 | The live `submission` block must be shown prominently by the frontend. Backend support exists (CS-4.4). The display itself is a frontend requirement.                                                                                                                            | CS-4.4, Section 18 |
 
 ---
 
 ## 17. Traceability and Change Log
 
-| Review decision | Applied as |
-|---|---|
-| S1 | CS-10.1 |
-| S2 | CS-6.2, CS-6.3 |
-| S3 | CS-8.3 |
-| S4 | CS-9.3 |
-| S5 | CS-2.2 |
-| S6 | CS-9.6, CS-4.4 |
-| S7 | CS-8.5 |
-| S8 | CS-5.7, CS-7.3 |
-| S9 | CS-5.7, CS-9.3 |
-| S10 | CS-12.5 |
-| S11 | CS-5.2 to CS-5.4 (placeholders, CS-16.1) |
-| S12 | Not applied (Section 15) |
-| S13 | CS-5.4 |
-| S14 | Not applied (Section 15) |
-| S15 | CS-8.4 |
-| S16 | Not applied (Section 15) |
-| S17 | CS-6.2 |
-| S18 | CS-14.1 |
-| S19 | CS-12.1 |
-| S20 | CS-13.1 applied; 403 / 422 not applied (Section 15) |
-| S21 | Not applied (Section 15) |
-| S25 | CS-11.1 |
-| S26 | CS-10.3 (one shared token kept) |
-| S27 to S32 | CS-16.2 to CS-16.9 (resolved, Section 16) |
-| S33 | CS-4.2, CS-4.2a (rule defined under CS-16.6) |
-| S34 | CS-4.4, CS-16.10, Section 18 |
-| S35, S36 | Not applied (Section 15) |
+| Review decision | Applied as                                          |
+| --------------- | --------------------------------------------------- |
+| S1              | CS-10.1                                             |
+| S2              | CS-6.2, CS-6.3                                      |
+| S3              | CS-8.3                                              |
+| S4              | CS-9.3                                              |
+| S5              | CS-2.2                                              |
+| S6              | CS-9.6, CS-4.4                                      |
+| S7              | CS-8.5                                              |
+| S8              | CS-5.7, CS-7.3                                      |
+| S9              | CS-5.7, CS-9.3                                      |
+| S10             | CS-12.5                                             |
+| S11             | CS-5.2 to CS-5.4 (placeholders, CS-16.1)            |
+| S12             | Not applied (Section 15)                            |
+| S13             | CS-5.4                                              |
+| S14             | Not applied (Section 15)                            |
+| S15             | CS-8.4                                              |
+| S16             | Not applied (Section 15)                            |
+| S17             | CS-6.2                                              |
+| S18             | CS-14.1                                             |
+| S19             | CS-12.1                                             |
+| S20             | CS-13.1 applied; 403 / 422 not applied (Section 15) |
+| S21             | Not applied (Section 15)                            |
+| S25             | CS-11.1                                             |
+| S26             | CS-10.3 (one shared token kept)                     |
+| S27 to S32      | CS-16.2 to CS-16.9 (resolved, Section 16)           |
+| S33             | CS-4.2, CS-4.2a (rule defined under CS-16.6)        |
+| S34             | CS-4.4, CS-16.10, Section 18                        |
+| S35, S36        | Not applied (Section 15)                            |
 
-| ID | Type | Summary |
-|---|---|---|
-| CS-10 | Changed | Token mandatory, explicit null is 409, clock-safe advance, new token returned |
-| CS-6, CS-8, CS-9 | Changed | Deletion by omission removed; explicit delete lists; expense lines keep stable ids |
-| CS-2.2 | Changed | Status checked inside the transaction |
-| CS-5 | Changed | Caps on every financial input; zero expense rejected; duplicate routes and ids rejected |
-| CS-8.4, CS-8.5 | Changed | All-zero direct collections not kept; employees validated |
-| CS-9.6, CS-4.4 | Changed | Deposit excess is a non-blocking warning; live `submission` block |
-| CS-12 | Changed | Gate reports every problem together; reopened paper reconciles per route |
-| CS-11 | Changed | Saves return the new token and the recalculated screen |
-| CS-13 | Changed | Missing paper is 404 |
-| CS-14 | Changed | `remarks` columns removed |
-| CS-14.1 | Changed | `deposit_reference` column removed too (CS-16.3) |
-| CS-6.5 | Changed | Settlement records are created only for routes that receive a new expense line (CS-16.4) |
-| CS-7.3 | Changed | All-zero denominations for a route with no record create nothing |
-| CS-4.2 | Changed | Routes of inactive groups with no money recorded are hidden (CS-16.6) |
-| CS-10.5 | Changed | No-op saves do not advance the token; saves return `changed` (CS-16.7) |
-| CS-16 | Changed | Open items resolved; only the placeholder caps (CS-16.1) remain open |
-| CS-12.4 / CS-12.5 | Amended | Paper no longer gates re-finalize of a REOPENED paper on route reconciliation or deposits; reported as warnings (PA-8.3, PA-8.9) |
-| CS-1.3 | New | No per-paper or per-route scoping, documented (DQ4) |
-| CS-6.4, CS-9.2 | Changed | The active check for expense types and banks applies only to new lines and to changed types or banks (DQ1) |
-| CS-8.4, CS-8.5 | Changed | An all-zero direct-collection entry with no stored row is ignored before any employee rule (DQ2) |
-| CS-10.3 | Amended | Names the other writers of the shared token: Collections cash saves (CD-7.2), Distributor Transfer (DQ8) |
-| CS-10.7 to CS-10.9 | New | Timeout 409, lost-response 409 and token format documented as binding (DQ7) |
-| CS-11.2, CS-13 | New | Saves answer 200 (DQ3) |
-| CS-3.5 | Clarified | Normal summary shape for every status except REOPENED, including a re-finalized paper (DQ9) |
-| CS-12.5 | Clarified | Marked as superseded for Paper; the method is unused (D-9) |
-| CS-18.6, CS-18.8, CS-18.9 | Changed | Timeout 409 keeps the edits; a save resets only its own section; no refetch on focus or reconnect (DQ5, DQ6) |
+| ID                        | Type       | Summary                                                                                                                          |
+| ------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| CS-10                     | Changed    | Token mandatory, explicit null is 409, clock-safe advance, new token returned                                                    |
+| CS-6, CS-8, CS-9          | Changed    | Deletion by omission removed; explicit delete lists; expense lines keep stable ids                                               |
+| CS-2.2                    | Changed    | Status checked inside the transaction                                                                                            |
+| CS-5                      | Changed    | Caps on every financial input; zero expense rejected; duplicate routes and ids rejected                                          |
+| CS-8.4, CS-8.5            | Changed    | All-zero direct collections not kept; employees validated                                                                        |
+| CS-9.6, CS-4.4            | Changed    | Deposit excess is a non-blocking warning; live `submission` block                                                                |
+| CS-12                     | Changed    | Gate reports every problem together; reopened paper reconciles per route                                                         |
+| CS-11                     | Changed    | Saves return the new token and the recalculated screen                                                                           |
+| CS-13                     | Changed    | Missing paper is 404                                                                                                             |
+| CS-14                     | Changed    | `remarks` columns removed                                                                                                        |
+| CS-14.1                   | Changed    | `deposit_reference` column removed too (CS-16.3)                                                                                 |
+| CS-6.5                    | Changed    | Settlement records are created only for routes that receive a new expense line (CS-16.4)                                         |
+| CS-7.3                    | Changed    | All-zero denominations for a route with no record create nothing                                                                 |
+| CS-4.2                    | Changed    | Routes of inactive groups with no money recorded are hidden (CS-16.6)                                                            |
+| CS-10.5                   | Changed    | No-op saves do not advance the token; saves return `changed` (CS-16.7)                                                           |
+| CS-16                     | Changed    | Open items resolved; only the placeholder caps (CS-16.1) remain open                                                             |
+| CS-12.4 / CS-12.5         | Amended    | Paper no longer gates re-finalize of a REOPENED paper on route reconciliation or deposits; reported as warnings (PA-8.3, PA-8.9) |
+| CS-1.3                    | New        | No per-paper or per-route scoping, documented (DQ4)                                                                              |
+| CS-6.4, CS-9.2            | Changed    | The active check for expense types and banks applies only to new lines and to changed types or banks (DQ1)                       |
+| CS-8.4, CS-8.5            | Changed    | An all-zero direct-collection entry with no stored row is ignored before any employee rule (DQ2)                                 |
+| CS-10.3                   | Amended    | Names the other writers of the shared token: Collections cash saves (CD-7.2), Distributor Transfer (DQ8)                         |
+| CS-10.7 to CS-10.9        | New        | Timeout 409, lost-response 409 and token format documented as binding (DQ7)                                                      |
+| CS-11.2, CS-13            | New        | Saves answer 200 (DQ3)                                                                                                           |
+| CS-3.5                    | Clarified  | Normal summary shape for every status except REOPENED, including a re-finalized paper (DQ9)                                      |
+| CS-12.5                   | Clarified  | Marked as superseded for Paper; the method is unused (D-9)                                                                       |
+| CS-18.6, CS-18.8, CS-18.9 | Changed    | Timeout 409 keeps the edits; a save resets only its own section; no refetch on focus or reconnect (DQ5, DQ6)                     |
+| CS-4.6, CS-14.3           | New (code) | Route name read from the sheet snapshot (HI-1)                                                                                   |
+| CS-14.4                   | New (code) | Every changing save is written to `change_audit_log` with the actor (H-3)                                                        |
 
 ---
 
@@ -376,18 +383,18 @@ These are client-side requirements. The backend cannot enforce them.
 
 The behavioral specification discovery for this module raised eleven questions. The business owner answered them.The choice made is stated below and is easy to reverse. Code changes are implemented but not yet compiled or run.
 
-| DQ | Decision | Applied as |
-|---|---|---|
-| DQ1 | A saved line keeps working after its expense type or bank is deactivated. The active check applies only to new lines and to lines whose type or bank is changed (logical best: the historical-record rule of CD-6.2, OD-6.5(b), CS-8.5) | CS-6.4, CS-9.2 |
-| DQ2 | An all-zero direct-collection entry with no stored row is ignored before any employee rule (logical best: as CD-2.2, OD-6.5(d)) | CS-8.4, CS-8.5 |
-| DQ3 | Saves answer 200, as the other modules | CS-11.2, CS-13 |
-| DQ4 | Any employee, any paper | CS-1.3 |
-| DQ5 | As Orders (OD-12.10): the timeout 409 keeps the edits, a 409 that means the data changed reloads and clears them. A successful save resets only the section that was saved (this per-section reading of the answer is an assumption, easy to reverse) | CS-18.6, CS-18.8 |
-| DQ6 | No automatic refetch on window focus or on reconnect | CS-18.9 |
-| DQ7 | Timeout 409, lost-response 409 and token format are documented as binding, as in the sibling decision files (logical best) | CS-10.7 to CS-10.9 |
-| DQ8 | CS-10.3 carries the Collections amendment (CD-7.3). The coupling is not added to the dependency register, because the register lists only cross-module propagation dispatched through the orchestrator and Collections writes the token directly (logical best) | CS-10.3 |
-| DQ9 | After a re-finalize the normal summary is shown. The `submission` block still lists any mismatch, and Paper reports it at finalize (logical best: CS-3.5 already says so, PA-8.9) | CS-3.5 |
-| DQ10 | The placeholder caps stay as they are | CS-16.1 |
-| DQ11 | The shared frontend files (`@/shared/api/error`, `@/shared/api/http`, `paper/utils/error`) were supplied and checked. The masters hooks and the Reports module were not | Section 16 |
+| DQ   | Decision                                                                                                                                                                                                                                                        | Applied as         |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| DQ1  | A saved line keeps working after its expense type or bank is deactivated. The active check applies only to new lines and to lines whose type or bank is changed (logical best: the historical-record rule of CD-6.2, OD-6.5(b), CS-8.5)                         | CS-6.4, CS-9.2     |
+| DQ2  | An all-zero direct-collection entry with no stored row is ignored before any employee rule (logical best: as CD-2.2, OD-6.5(d))                                                                                                                                 | CS-8.4, CS-8.5     |
+| DQ3  | Saves answer 200, as the other modules                                                                                                                                                                                                                          | CS-11.2, CS-13     |
+| DQ4  | Any employee, any paper                                                                                                                                                                                                                                         | CS-1.3             |
+| DQ5  | As Orders (OD-12.10): the timeout 409 keeps the edits, a 409 that means the data changed reloads and clears them. A successful save resets only the section that was saved (this per-section reading of the answer is an assumption, easy to reverse)           | CS-18.6, CS-18.8   |
+| DQ6  | No automatic refetch on window focus or on reconnect                                                                                                                                                                                                            | CS-18.9            |
+| DQ7  | Timeout 409, lost-response 409 and token format are documented as binding, as in the sibling decision files (logical best)                                                                                                                                      | CS-10.7 to CS-10.9 |
+| DQ8  | CS-10.3 carries the Collections amendment (CD-7.3). The coupling is not added to the dependency register, because the register lists only cross-module propagation dispatched through the orchestrator and Collections writes the token directly (logical best) | CS-10.3            |
+| DQ9  | After a re-finalize the normal summary is shown. The `submission` block still lists any mismatch, and Paper reports it at finalize (logical best: CS-3.5 already says so, PA-8.9)                                                                               | CS-3.5             |
+| DQ10 | The placeholder caps stay as they are                                                                                                                                                                                                                           | CS-16.1            |
+| DQ11 | The shared frontend files (`@/shared/api/error`, `@/shared/api/http`, `paper/utils/error`) were supplied and checked. The masters hooks and the Reports module were not                                                                                         | Section 16         |
 
 **Code changed:** `cash-settlement.controller.ts` (200 on the four saves), `cash-settlement.service.ts` (active checks only for new or changed type and bank; all-zero direct entries ignored first), `cash-settlement.repository.ts` (`isAllZero` exported), `CashSettlementPage.tsx`, `useSaveCashSettlement.ts`, `useCashSettlement.ts`. No other module changed.

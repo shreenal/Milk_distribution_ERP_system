@@ -22,10 +22,15 @@ import {
   STALE_DATA_MESSAGE,
 } from './cash-settlement.constants.js';
 import type { SaveChangePlan } from '../../../common/transactions/transaction-save-pipeline.js';
+import { recordChange } from '../../../common/audit/change-audit.js';
 
 type SaveFlow = {
   paperId: number;
   expectedUpdatedAt: string | null;
+  // H-3: who saved which section, with the submitted payload.
+  section: string;
+  actorId: number;
+  payload: unknown;
   // Workflow gate: paper exists (404) and the status allows this section (400).
   checkEditing: (tx: Prisma.TransactionClient) => Promise<{ updated_at: Date }>;
   // Request-vs-database checks. Returns whether anything would change and the
@@ -74,7 +79,11 @@ export class CashSettlementService {
     };
   }
 
-  async saveRouteExpensesService(paperId: number, dto: SaveRouteExpensesDto) {
+  async saveRouteExpensesService(
+    paperId: number,
+    dto: SaveRouteExpensesDto,
+    actorId: number,
+  ) {
     const validation = this.cashSettlementValidationService;
     const deletedIds = dto.deletedExpenseIds ?? [];
 
@@ -86,6 +95,9 @@ export class CashSettlementService {
     return this.runSave({
       paperId,
       expectedUpdatedAt: dto.expectedUpdatedAt,
+      section: 'ROUTE_EXPENSES',
+      actorId,
+      payload: dto,
       checkEditing: (tx) => validation.validateRouteExpenseEditing(paperId, tx),
       plan: async (tx) => {
         await validation.validateSheetsBelongToPaper(
@@ -140,6 +152,7 @@ export class CashSettlementService {
   async saveRouteDenominationsService(
     paperId: number,
     dto: SaveRouteDenominationsDto,
+    actorId: number,
   ) {
     const validation = this.cashSettlementValidationService;
 
@@ -148,6 +161,9 @@ export class CashSettlementService {
     return this.runSave({
       paperId,
       expectedUpdatedAt: dto.expectedUpdatedAt,
+      section: 'ROUTE_DENOMINATIONS',
+      actorId,
+      payload: dto,
       checkEditing: (tx) =>
         validation.validateRouteDenominationEditing(paperId, tx),
       plan: async (tx) => {
@@ -173,6 +189,7 @@ export class CashSettlementService {
   async saveDirectCollectionsService(
     paperId: number,
     dto: SaveDirectCollectionsDto,
+    actorId: number,
   ) {
     const validation = this.cashSettlementValidationService;
     const deletedEmployeeIds = dto.deletedEmployeeIds ?? [];
@@ -182,6 +199,9 @@ export class CashSettlementService {
     return this.runSave({
       paperId,
       expectedUpdatedAt: dto.expectedUpdatedAt,
+      section: 'DIRECT_COLLECTIONS',
+      actorId,
+      payload: dto,
       checkEditing: (tx) =>
         validation.validateDirectCollectionEditing(paperId, tx),
       plan: async (tx) => {
@@ -222,7 +242,11 @@ export class CashSettlementService {
     });
   }
 
-  async saveBankDepositsService(paperId: number, dto: SaveBankDepositsDto) {
+  async saveBankDepositsService(
+    paperId: number,
+    dto: SaveBankDepositsDto,
+    actorId: number,
+  ) {
     const validation = this.cashSettlementValidationService;
     const deletedIds = dto.deletedDepositIds ?? [];
 
@@ -234,6 +258,9 @@ export class CashSettlementService {
     return this.runSave({
       paperId,
       expectedUpdatedAt: dto.expectedUpdatedAt,
+      section: 'BANK_DEPOSITS',
+      actorId,
+      payload: dto,
       checkEditing: (tx) => validation.validateBankDepositEditing(paperId, tx),
       plan: async (tx) => {
         const existing = await this.repository.findBankDeposits(paperId, tx);
@@ -290,7 +317,24 @@ export class CashSettlementService {
 
         return { header, expected };
       },
-      plan: (_context, tx) => flow.plan(tx),
+      plan: async (_context, tx) => {
+        const planned = await flow.plan(tx);
+        return {
+          changed: planned.changed,
+          // H-3: the audit row is written only when something is written,
+          // inside the same transaction.
+          write: async () => {
+            await planned.write();
+            await recordChange(tx, {
+              entity: 'cash_settlement',
+              paperId: flow.paperId,
+              action: `SAVE_${flow.section}`,
+              userId: flow.actorId,
+              details: flow.payload,
+            });
+          },
+        };
+      },
       currentToken: ({ header }) => header.updated_at,
       advanceToken: async ({ expected }, tx) => {
         // A no-op save never advances the token (as OD-12.8, CD-9.4,

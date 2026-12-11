@@ -1,6 +1,13 @@
 import { Transform } from 'class-transformer';
 import { trimStringTransform } from '../../../../common/utils/trim-string.transform.js';
-import { IsNotEmpty, IsString, MaxLength } from 'class-validator';
+import {
+  IsEnum,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  MaxLength,
+} from 'class-validator';
+import { OrderPaperStatus } from '../../../../generated/prisma/client.js';
 
 // FIX H5 (production review): `reason` is the audit trail for reopening an
 // already-finalized financial paper (order_paper.reopen_reason).
@@ -11,4 +18,9 @@ export class ReopenPaperDto {
   @IsNotEmpty()
   @MaxLength(1000)
   reason!: string;
+
+  // PA-11.8
+  @IsOptional()
+  @IsEnum(OrderPaperStatus)
+  expectedStatus?: OrderPaperStatus;
 }

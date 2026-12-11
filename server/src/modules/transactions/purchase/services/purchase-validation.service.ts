@@ -4,7 +4,11 @@ import { PurchaseEntryDto } from '../dto/purchase.dto.js';
 import { PurchaseRepository } from '../purchase.repository.js';
 import { PurchaseBuilder } from '../purchase.builder.js';
 import { PURCHASE_ERROR_MESSAGES as MSG } from '../purchase.constants.js';
-import { hasAllowedPrecision, isStaleEntry } from '../purchase.util.js';
+import {
+  entryProductLabel,
+  hasAllowedPrecision,
+  isStaleEntry,
+} from '../purchase.util.js';
 import { PrismaOrTransaction } from '../../../../types/transaction.types.js';
 import { buildPurchaseKey } from '../../../../common/utils/allocation-key.util.js';
 import { OrderItemsRepository } from '../../../../common/repositories/order-items.repository.js';
@@ -352,7 +356,7 @@ export class PurchaseValidationService {
       )
       .map(
         (e) =>
-          `${describeVehicle(e.master_vehicle)} / ${e.distributor.name} (${e.category}) / ${describeProduct(e.master_product)} (${e.delivery_session})`,
+          `${describeVehicle(e.master_vehicle)} / ${e.distributor.name} (${e.category}) / ${entryProductLabel(e)} (${e.delivery_session})`,
       );
 
     const signOffRequired =

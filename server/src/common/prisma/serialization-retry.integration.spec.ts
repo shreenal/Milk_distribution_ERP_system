@@ -7,7 +7,7 @@
 import { describe, it, expect, afterAll, beforeAll } from 'vitest';
 import { ConflictException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service.js';
-import { withSerializableRetry } from './with-serializable-retry.js';
+import { withSerializableRetry } from '../transactions/with-serializable-retry.js';
 
 const PREFIX = `__ser_probe_${Date.now()}`;
 

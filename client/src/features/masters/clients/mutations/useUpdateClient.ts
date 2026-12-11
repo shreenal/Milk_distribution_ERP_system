@@ -2,30 +2,31 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { clientsApi } from "../api/client.api";
 import type { UpdateClientRequest } from "../types/client.types";
+import { getApiErrorMessage } from "@/shared/api/error";
+import { toast } from "@/shared/components/ui/toast";
 
-export function useUpdateClient(id: number | null) {
+export function useUpdateClient() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (data: UpdateClientRequest) => {
-      if (id === null) {
-        throw new Error("Client ID is required");
-      }
+    mutationFn: ({ id, data }: { id: number; data: UpdateClientRequest }) =>
+      clientsApi.update(id, data),
 
-      return clientsApi.update(id, data);
+    onSuccess: (client) => {
+      toast.add({
+        type: "success",
+        title: "Client updated",
+        description: `"${client.name}" was saved.`,
+      });
+
+      return queryClient.invalidateQueries({ queryKey: ["clients"] });
     },
 
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: ["clients"],
-      });
-
-      queryClient.invalidateQueries({
-        queryKey: ["clients", id],
-      });
-
-      queryClient.invalidateQueries({
-        queryKey: ["clients-active"],
+    onError: (error) => {
+      toast.add({
+        type: "error",
+        title: "Could not update client",
+        description: getApiErrorMessage(error, "Failed to update client."),
       });
     },
   });

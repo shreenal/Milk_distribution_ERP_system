@@ -59,9 +59,12 @@ export type UpsertRow = {
   final_gst_amount: number | null;
   final_taxable_amount: number | null;
   final_bill_amount: number | null;
-  owner_distributor_id: number | null;
-  final_gst_inclusive: boolean | null;
+  owner_distributor_id: number;
   resolved_via_fallback: boolean;
+  supplier_distributor_id: number;
+  // OD-10.4: description of what was bought, frozen at creation.
+  product_label: string;
+  order_unit_name: string;
 };
 
 export type DeliveredRow = {
@@ -74,5 +77,4 @@ export type DeliveredRow = {
   final_gst_amount: number;
   final_taxable_amount: number;
   final_bill_amount: number;
-  final_gst_inclusive: boolean;
 };

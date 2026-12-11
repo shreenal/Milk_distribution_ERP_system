@@ -224,7 +224,7 @@ describe('Purchase sign-off and rate recalculation', () => {
       expect(lines[0]).toContain('newValues');
     });
 
-    it('PU-142 an entry with no rate, and one with no order unit → 400, every problem listed, nothing changed', async () => {
+    it('PU-142 an entry with no rate → 400 with that problem listed, nothing changed', async () => {
       const s = await reopenedWithEntry({ products: [{}, {}] });
       await ctx.world.deleteRates(s.products[0]);
       await breakOrderUnit(ctx, s.products[1].id);
@@ -234,11 +234,24 @@ describe('Purchase sign-off and rate recalculation', () => {
       expect(r.body.message).toBe(
         'Rate recalculation failed. Nothing was changed',
       );
-      expect(r.body.details).toHaveLength(2);
+      // PD-24 (amended): the frozen order unit is not re-validated, so the
+      // missing rate is the only problem reported.
+      expect(r.body.details).toHaveLength(1);
+      expect(r.body.details[0]).toContain('no purchase rate found for');
       expect(await puToken(ctx, s.paperId)).toBe(t);
       expect(
         (await puEntries(ctx, s.paperId)).map((e) => num(e.purchase_rate)),
       ).toEqual([56, 56]);
+    });
+
+    it('PU-142b only the order unit is broken → the recalculation runs from the frozen snapshot (200, nothing differed)', async () => {
+      const s = await reopenedWithEntry({ products: [{}, {}] });
+      await breakOrderUnit(ctx, s.products[1].id);
+      const t = await puToken(ctx, s.paperId);
+      const r = await api.recalc(s.paperId, t, 'x');
+      expect(r.status, body(r)).toBe(200);
+      expect(r.body).toMatchObject({ changed: false });
+      expect(await puToken(ctx, s.paperId)).toBe(t);
     });
 
     it('PU-143 nothing differs → changed false, token unchanged', async () => {

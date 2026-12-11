@@ -1,14 +1,5 @@
-import { useEffect, useState } from "react";
-
-import { Button } from "@/shared/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/shared/components/ui/dialog";
+import { useState, type FormEvent } from "react";
 import { Input } from "@/shared/components/ui/input";
-import { Label } from "@/shared/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -17,172 +8,178 @@ import {
   SelectValue,
 } from "@/shared/components/ui/select";
 
-import {
-  useCreateProductGroup,
-} from "../mutations/useCreateProductGroup";
-import {
-  useUpdateProductGroup,
-} from "../mutations/useUpdateProductGroup";
-
 import type {
+  CreateProductGroupRequest,
   ProductGroup,
   SupplyCategory,
 } from "../types/product-groups.types";
+import {
+  MasterField,
+  MasterFormFooter,
+  MasterFormModal,
+} from "../../shared/components";
 
 interface ProductGroupModalProps {
   open: boolean;
+  productGroup: ProductGroup | null;
+  isSubmitting?: boolean;
   onClose: () => void;
-  productGroup?: ProductGroup | null;
+  onSubmit: (data: CreateProductGroupRequest) => Promise<void>;
 }
 
 export function ProductGroupModal({
   open,
-  onClose,
   productGroup,
+  isSubmitting = false,
+  onClose,
+  onSubmit,
 }: ProductGroupModalProps) {
-  const isEditing = Boolean(productGroup);
+  return (
+    // <Dialog
+    //   open={open}
+    //   onOpenChange={(value) => {
+    //     if (!value && !isSubmitting) {
+    //       onClose();
+    //     }
+    //   }}
+    // >
+    //   <DialogContent>
+    //     <DialogHeader>
+    //       <DialogTitle>
+    //         {productGroup ? "Edit Product Group" : "Add Product Group"}
+    //       </DialogTitle>
+    //     </DialogHeader>
 
-  const [name, setName] = useState("");
-  const [category, setCategory] =
-    useState<SupplyCategory | "">("");
+    //     {/* Mounted only while open, so state is initialised once per open and
+    //         background refetches cannot overwrite what the user is typing. */}
+    //     {open && (
+    //       <ProductGroupModalForm
+    //         key={productGroup?.id ?? "new"}
+    //         productGroup={productGroup}
+    //         isSubmitting={isSubmitting}
+    //         onClose={onClose}
+    //         onSubmit={onSubmit}
+    //       />
+    //     )}
+    //   </DialogContent>
+    // </Dialog>
+    <MasterFormModal
+      open={open}
+      title={productGroup ? "Edit Product Group" : "Add Product Group"}
+      isSubmitting={isSubmitting}
+      onClose={onClose}
+    >
+      <ProductGroupModalForm
+        key={productGroup?.id ?? "new"}
+        productGroup={productGroup}
+        isSubmitting={isSubmitting}
+        onClose={onClose}
+        onSubmit={onSubmit}
+      />
+    </MasterFormModal>
+  );
+}
 
-  const createProductGroup = useCreateProductGroup();
-  const updateProductGroup = useUpdateProductGroup();
+type ProductGroupModalFormProps = Omit<ProductGroupModalProps, "open">;
 
-  useEffect(() => {
-    if (productGroup) {
-      setName(productGroup.name);
-      setCategory(productGroup.category);
-    } else {
-      setName("");
-      setCategory("");
-    }
-  }, [productGroup, open]);
+function ProductGroupModalForm({
+  productGroup,
+  isSubmitting = false,
+  onClose,
+  onSubmit,
+}: ProductGroupModalFormProps) {
+  const [name, setName] = useState(productGroup?.name ?? "");
+  const [category, setCategory] = useState<SupplyCategory | "">(
+    productGroup?.category ?? "",
+  );
 
-  const isPending =
-    createProductGroup.isPending ||
-    updateProductGroup.isPending;
+  const isEditing = productGroup !== null;
+  const trimmedName = name.trim();
 
-  const handleSubmit = async (
-    event: React.FormEvent<HTMLFormElement>,
-  ) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (!name.trim() || !category) {
+    if (isSubmitting || !trimmedName || !category) {
       return;
     }
 
-    if (isEditing && productGroup) {
-      await updateProductGroup.mutateAsync({
-        id: productGroup.id,
-        data: {
-          name: name.trim(),
-          category,
-        },
-      });
-    } else {
-      await createProductGroup.mutateAsync({
-        name: name.trim(),
-        category,
-      });
-    }
-
-    onClose();
+    await onSubmit({ name: trimmedName, category });
   };
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(value) => {
-        if (!value && !isPending) {
-          onClose();
+    <form onSubmit={handleSubmit} className="space-y-5">
+      {/* <div className="space-y-2">
+        <Label htmlFor="product-group-name">
+          Name <span className="text-destructive">*</span>
+        </Label> */}
+      <MasterField label="Name" htmlFor="product-group-name" required>
+        <Input
+          id="product-group-name"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          placeholder="e.g. Full Cream Milk"
+          maxLength={100}
+          required
+          disabled={isSubmitting}
+        />
+      </MasterField>
+
+      {/* <div className="space-y-2">
+        <Label htmlFor="product-group-category">
+          Supply Category <span className="text-destructive">*</span>
+        </Label> */}
+      <MasterField
+        label="Supply Category"
+        htmlFor="product-group-category"
+        required
+        description={
+          isEditing
+            ? "The category cannot change while procurement rules exist for this group."
+            : undefined
         }
-      }}
-    >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>
-            {isEditing
-              ? "Edit Product Group"
-              : "Add Product Group"}
-          </DialogTitle>
-        </DialogHeader>
-
-        <form
-          onSubmit={handleSubmit}
-          className="space-y-4"
+      >
+        <Select
+          value={category}
+          onValueChange={(value) => setCategory(value as SupplyCategory)}
+          disabled={isSubmitting}
         >
-          <div className="space-y-2">
-            <Label htmlFor="product-group-name">
-              Name
-            </Label>
+          <SelectTrigger id="product-group-category" className="w-full">
+            <SelectValue placeholder="Select category" />
+          </SelectTrigger>
 
-            <Input
-              id="product-group-name"
-              value={name}
-              onChange={(event) =>
-                setName(event.target.value)
-              }
-              placeholder="e.g. Full Cream Milk"
-              maxLength={100}
-              required
-            />
-          </div>
+          <SelectContent>
+            <SelectItem value="MILK">MILK</SelectItem>
+            <SelectItem value="NON_MILK">NON_MILK</SelectItem>
+          </SelectContent>
+        </Select>
+      </MasterField>
 
-          <div className="space-y-2">
-            <Label>
-              Supply Category
-            </Label>
+      {/* <div className="flex justify-end gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={onClose}
+          disabled={isSubmitting}
+        >
+          Cancel
+        </Button>
 
-            <Select
-              value={category}
-              onValueChange={(value) =>
-                setCategory(value as SupplyCategory)
-              }
-            >
-              <SelectTrigger>
-                <SelectValue placeholder="Select category" />
-              </SelectTrigger>
-
-              <SelectContent>
-                <SelectItem value="MILK">
-                  MILK
-                </SelectItem>
-
-                <SelectItem value="NON_MILK">
-                  NON_MILK
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={onClose}
-              disabled={isPending}
-            >
-              Cancel
-            </Button>
-
-            <Button
-              type="submit"
-              disabled={
-                !name.trim() ||
-                !category ||
-                isPending
-              }
-            >
-              {isPending
-                ? "Saving..."
-                : isEditing
-                  ? "Update Product Group"
-                  : "Create Product Group"}
-            </Button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
+        <Button type="submit" disabled={isSubmitting || !trimmedName || !category}>
+          {isSubmitting
+            ? "Saving..."
+            : isEditing
+              ? "Update Product Group"
+              : "Create Product Group"}
+        </Button>
+      </div> */}
+      <MasterFormFooter
+        isSubmitting={isSubmitting}
+        canSubmit={Boolean(trimmedName && category)}
+        submitLabel={
+          isEditing ? "Update Product Group" : "Create Product Group"
+        }
+        onCancel={onClose}
+      />
+    </form>
   );
 }

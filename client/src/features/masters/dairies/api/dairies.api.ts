@@ -9,43 +9,31 @@ import type {
 
 export const dairiesApi = {
   async getAll() {
-    const response = await http.get<DairiesListResponse>(
-      "/api/dairies",
-    );
+    const response = await http.get<DairiesListResponse>("/api/dairies");
 
     return response.data;
   },
 
   async getActive() {
-    const response = await http.get<DairiesListResponse>(
-      "/api/dairies/active",
-    );
+    const response = await http.get<DairiesListResponse>("/api/dairies/active");
 
     return response.data;
   },
 
   async getById(id: number) {
-    const response = await http.get<Dairy>(
-      `/api/dairies/${id}`,
-    );
+    const response = await http.get<Dairy>(`/api/dairies/${id}`);
 
     return response.data;
   },
 
   async create(data: CreateDairyRequest) {
-    const response = await http.post<Dairy>(
-      "/api/dairies",
-      data,
-    );
+    const response = await http.post<Dairy>("/api/dairies", data);
 
     return response.data;
   },
 
   async update(id: number, data: UpdateDairyRequest) {
-    const response = await http.patch<Dairy>(
-      `/api/dairies/${id}`,
-      data,
-    );
+    const response = await http.patch<Dairy>(`/api/dairies/${id}`, data);
 
     return response.data;
   },

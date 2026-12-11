@@ -1,7 +1,3 @@
-import { Edit, Trash2 } from "lucide-react";
-
-import { Button } from "@/shared/components/ui/button";
-
 import {
   MasterTable,
   MasterTableRow,
@@ -15,56 +11,34 @@ interface ProductTypesTableProps {
   productTypes: ProductType[];
   onEdit: (id: number) => void;
   onDelete: (id: number) => void;
+  isDeleting?: boolean;
 }
 
 export function ProductTypesTable({
   productTypes,
   onEdit,
   onDelete,
+  isDeleting = false,
 }: ProductTypesTableProps) {
   return (
     <MasterTable
-      headers={[
-        { label: "Name" },
-        { label: "Brand" },
-        {
-          label: "Actions",
-          align: "center",
-          className: "w-[140px]",
-        },
-      ]}
+      headers={[{ label: "Name" }, { label: "Brand" }]}
+      hasActions
       empty={productTypes.length === 0}
       emptyMessage="No product types found"
     >
       {productTypes.map((productType) => (
         <MasterTableRow key={productType.id}>
-          <MasterTableCell className="font-medium">
-            {productType.name}
-          </MasterTableCell>
+          <MasterTableCell>{productType.name}</MasterTableCell>
 
-          <MasterTableCell>
-            {productType.master_brand.name}
-          </MasterTableCell>
-
-          <MasterTableActions>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title="Edit product type"
-              onClick={() => onEdit(productType.id)}
-            >
-              <Edit className="size-4" />
-            </Button>
-
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title="Delete product type"
-              onClick={() => onDelete(productType.id)}
-            >
-              <Trash2 className="size-4" />
-            </Button>
-          </MasterTableActions>
+          <MasterTableCell>{productType.master_brand.name}</MasterTableCell>
+          <MasterTableActions
+            entity="product-type"
+            name={productType.name}
+            onEdit={() => onEdit(productType.id)}
+            onDelete={() => onDelete(productType.id)}
+            isDeleting={isDeleting}
+          />
         </MasterTableRow>
       ))}
     </MasterTable>

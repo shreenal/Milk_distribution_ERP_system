@@ -1,10 +1,15 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, SupplyCategory } from '../../../../generated/prisma/client.js';
+import {
+  OrderPaperStatus,
+  Prisma,
+  SupplyCategory,
+} from '../../../../generated/prisma/client.js';
 
 import { PrismaService } from '../../../../prisma/prisma.service.js';
 
 import { CreateClientCategoryDto } from './dto/create-client-category.dto.js';
 import { UpdateClientCategoryDto } from './dto/update-client-category.dto.js';
+import { PrismaOrTransaction } from '../../../../types/transaction.types.js';
 
 const clientCategoryInclude = {
   master_client: true,
@@ -15,8 +20,11 @@ const clientCategoryInclude = {
 export class ClientCategoriesRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  findDistributorById(distributorId: number) {
-    return this.prisma.master_distributor.findUnique({
+  findDistributorById(
+    distributorId: number,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.master_distributor.findUnique({
       where: { id: distributorId },
     });
   }
@@ -24,8 +32,9 @@ export class ClientCategoriesRepository {
   async hasActiveProcurementRuleForCategory(
     distributorId: number,
     category: SupplyCategory,
+    db: PrismaOrTransaction = this.prisma,
   ) {
-    const rule = await this.prisma.distributor_procurement_rule.findFirst({
+    const rule = await db.distributor_procurement_rule.findFirst({
       where: { distributor_id: distributorId, category, is_active: true },
       select: { id: true },
     });
@@ -53,8 +62,12 @@ export class ClientCategoriesRepository {
     });
   }
 
-  findOne(clientId: number, category: SupplyCategory) {
-    return this.prisma.master_client_category.findUnique({
+  findOne(
+    clientId: number,
+    category: SupplyCategory,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.master_client_category.findUnique({
       where: {
         client_id_category: {
           client_id: clientId,
@@ -65,8 +78,8 @@ export class ClientCategoriesRepository {
     });
   }
 
-  create(dto: CreateClientCategoryDto) {
-    return this.prisma.master_client_category.create({
+  create(dto: CreateClientCategoryDto, db: PrismaOrTransaction = this.prisma) {
+    return db.master_client_category.create({
       data: dto,
       include: clientCategoryInclude,
     });
@@ -76,8 +89,9 @@ export class ClientCategoriesRepository {
     clientId: number,
     category: SupplyCategory,
     dto: UpdateClientCategoryDto,
+    db: PrismaOrTransaction = this.prisma,
   ) {
-    return this.prisma.master_client_category.update({
+    return db.master_client_category.update({
       where: {
         client_id_category: {
           client_id: clientId,
@@ -89,8 +103,12 @@ export class ClientCategoriesRepository {
     });
   }
 
-  delete(clientId: number, category: SupplyCategory) {
-    return this.prisma.master_client_category.delete({
+  delete(
+    clientId: number,
+    category: SupplyCategory,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.master_client_category.delete({
       where: {
         client_id_category: {
           client_id: clientId,
@@ -98,5 +116,33 @@ export class ClientCategoriesRepository {
         },
       },
     });
+  }
+
+  // Order lines or collections of this client and category on a paper that is not FINALIZED.
+  async hasOpenCategoryActivity(
+    clientId: number,
+    category: SupplyCategory,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    const open = { status: { not: OrderPaperStatus.FINALIZED } };
+    const [line, collection] = await Promise.all([
+      db.order_sheet_items.findFirst({
+        where: {
+          client_id: clientId,
+          master_product: { master_product_group: { category } },
+          order_sheet: { order_paper: open },
+        },
+        select: { id: true },
+      }),
+      db.client_collection.findFirst({
+        where: {
+          client_id: clientId,
+          category,
+          order_sheet: { order_paper: open },
+        },
+        select: { id: true },
+      }),
+    ]);
+    return line !== null || collection !== null;
   }
 }

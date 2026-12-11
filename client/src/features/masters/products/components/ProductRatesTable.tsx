@@ -1,25 +1,29 @@
 import { useState } from "react";
-import { Pencil, Plus, Trash2, X } from "lucide-react";
-
-import { Badge } from "@/shared/components/ui/badge";
-import { Button } from "@/shared/components/ui/button";
 import {
-    MasterSection,
-    MasterTable,
-    MasterTableRow,
-    MasterTableCell,
-    MasterTableActions,
+  MasterSection,
+  MasterTable,
+  MasterTableRow,
+  MasterTableCell,
+  MasterTableActions,
+  MasterActiveField,
+  MasterAddButton,
+  MasterDataSelector,
+  MasterDatePicker,
+  MasterField,
+  MasterFormFooter,
+  MasterInlineForm,
+  MasterStatusBadge,
+  MasterConfirmDialog,
 } from "../../shared/components";
 
-import type {
-    ClientProductRate,
-    ProductLink,
-} from "../types/products.types";
-
+import type { ProductLink } from "../types/products.types";
+import { Input } from "@/shared/components/ui/input";
 import {
-    formatDateForDisplay,
-    isRateCurrent,
-    isRateExpired,
+  businessDate,
+  formatDateForDisplay,
+  isRateCurrent,
+  isRateExpired,
+  isValidRate,
 } from "../helpers/configuration.helper";
 
 import { useCreateClientProductRate } from "../mutations/useCreateClientProductRate";
@@ -28,471 +32,327 @@ import { useDeleteClientProductRate } from "../mutations/useDeleteClientProductR
 import { useClients } from "../../clients/queries/useClients";
 
 interface ProductRatesTableProps {
-    productId: number;
-    productLinks: ProductLink[];
+  productId: number;
+  productLinks: ProductLink[];
 }
 
 export function ProductRatesTable({
-    productId,
-    productLinks,
+  productId,
+  productLinks,
 }: ProductRatesTableProps) {
-    const [isAdding, setIsAdding] = useState(false);
-    const [editingRateId, setEditingRateId] = useState<number | null>(null);
+  const [isAdding, setIsAdding] = useState(false);
+  const [editingRateId, setEditingRateId] = useState<number | null>(null);
 
-    const {
-        data: clients = [],
-        isLoading: isClientsLoading,
-        isError: isClientsError,
-    } = useClients();
+  const {
+    data: clients = [],
+    isLoading: isClientsLoading,
+    isError: isClientsError,
+  } = useClients();
 
-    const [clientId, setClientId] = useState<number | null>(null);
-    const [productLinkId, setProductLinkId] =
-        useState<number | null>(null);
-    const [sellingRate, setSellingRate] = useState("");
-    const [effectiveFrom, setEffectiveFrom] = useState("");
-    const [effectiveTo, setEffectiveTo] = useState("");
-    const [isActive, setIsActive] = useState(true);
+  const [clientId, setClientId] = useState<number | null>(null);
+  const [productLinkId, setProductLinkId] = useState<number | null>(null);
+  const [sellingRate, setSellingRate] = useState("");
+  const [effectiveFrom, setEffectiveFrom] = useState("");
+  const [effectiveTo, setEffectiveTo] = useState("");
+  const [isActive, setIsActive] = useState(true);
 
-    const createClientProductRate =
-        useCreateClientProductRate(productId);
+  const createClientProductRate = useCreateClientProductRate(productId);
 
-    const updateClientProductRate =
-        useUpdateClientProductRate(productId);
+  const updateClientProductRate = useUpdateClientProductRate(productId);
 
-    const deleteClientProductRate =
-        useDeleteClientProductRate(productId);
+  const deleteClientProductRate = useDeleteClientProductRate(productId);
 
-    const allClientRates = productLinks.flatMap((link) =>
-        link.client_rates.map((rate) => ({
-            ...rate,
-            distributorName: link.distributor.name,
-            link,
-        })),
+  const allClientRates = productLinks.flatMap((link) =>
+    link.client_rates.map((rate) => ({
+      ...rate,
+      distributorName: link.distributor.name,
+      link,
+    })),
+  );
+
+  const [rateToDelete, setRateToDelete] = useState<
+    (typeof allClientRates)[number] | null
+  >(null);
+
+  const isSaving =
+    createClientProductRate.isPending || updateClientProductRate.isPending;
+
+  const handleCreate = async () => {
+    if (!clientId || !productLinkId || !sellingRate) {
+      return;
+    }
+
+    try {
+      await createClientProductRate.mutateAsync({
+        client_id: clientId,
+        product_link_id: productLinkId,
+        selling_rate: Number(sellingRate),
+        effective_from: effectiveFrom || undefined,
+        effective_to: effectiveTo || undefined,
+        is_active: isActive,
+      });
+    } catch {
+      // The mutation hook already showed the error; keep the form open.
+      return;
+    }
+
+    resetForm();
+  };
+
+  const resetForm = () => {
+    setIsAdding(false);
+    setEditingRateId(null);
+    setClientId(null);
+    setProductLinkId(null);
+    setSellingRate("");
+    setEffectiveFrom("");
+    setEffectiveTo("");
+    setIsActive(true);
+  };
+
+  const handleEdit = (item: (typeof allClientRates)[number]) => {
+    setEditingRateId(item.id);
+    setClientId(item.master_client.id);
+    setProductLinkId(item.link.id);
+    setSellingRate(String(item.selling_rate));
+
+    setEffectiveFrom(
+      item.effective_from ? businessDate(item.effective_from) : "",
     );
 
-    const handleCreate = async () => {
-        if (
-            !clientId ||
-            !productLinkId ||
-            !sellingRate
-        ) {
-            return;
-        }
+    setEffectiveTo(item.effective_to ? businessDate(item.effective_to) : "");
 
-        await createClientProductRate.mutateAsync({
-            client_id: clientId,
-            product_link_id: productLinkId,
-            selling_rate: Number(sellingRate),
-            effective_from: effectiveFrom || undefined,
-            effective_to: effectiveTo || undefined,
-            is_active: isActive,
-        });
+    setIsActive(item.is_active);
+    setIsAdding(true);
+  };
 
-        resetForm();
-    };
+  const handleUpdate = async () => {
+    if (!editingRateId || !clientId || !productLinkId || !sellingRate) {
+      return;
+    }
 
-    const resetForm = () => {
-        setIsAdding(false);
-        setEditingRateId(null);
-        setClientId(null);
-        setProductLinkId(null);
-        setSellingRate("");
-        setEffectiveFrom("");
-        setEffectiveTo("");
-        setIsActive(true);
-    };
+    try {
+      await updateClientProductRate.mutateAsync({
+        id: editingRateId,
+        data: {
+          selling_rate: Number(sellingRate),
+          effective_from: effectiveFrom || undefined,
+          // null clears the end date (undefined would leave it unchanged).
+          effective_to: effectiveTo || null,
+          is_active: isActive,
+        },
+      });
+    } catch {
+      // The mutation hook already showed the error; keep the form open.
+      return;
+    }
 
-    const handleEdit = (
-        item: (typeof allClientRates)[number],
-    ) => {
-        setEditingRateId(item.id);
-        setClientId(item.master_client.id);
-        setProductLinkId(item.link.id);
-        setSellingRate(String(item.selling_rate));
+    resetForm();
+  };
 
-        setEffectiveFrom(
-            item.effective_from
-                ? item.effective_from.slice(0, 10)
-                : "",
-        );
+  const handleConfirmDelete = async () => {
+    if (!rateToDelete) {
+      return;
+    }
 
-        setEffectiveTo(
-            item.effective_to
-                ? item.effective_to.slice(0, 10)
-                : "",
-        );
+    try {
+      await deleteClientProductRate.mutateAsync(rateToDelete.id);
+    } catch {
+      // Error toast is shown by the mutation hook.
+    } finally {
+      setRateToDelete(null);
+    }
+  };
 
-        setIsActive(item.is_active);
-        setIsAdding(true);
-    };
-
-    const handleUpdate = async () => {
-        if (
-            !editingRateId ||
-            !clientId ||
-            !productLinkId ||
-            !sellingRate
-        ) {
-            return;
-        }
-
-        await updateClientProductRate.mutateAsync({
-            id: editingRateId,
-            data: {
-                client_id: clientId,
-                product_link_id: productLinkId,
-                selling_rate: Number(sellingRate),
-                effective_from: effectiveFrom || undefined,
-                effective_to: effectiveTo || undefined,
-                is_active: isActive,
-            },
-        });
-
-        resetForm();
-    };
-
-    const handleDelete = async (id: number) => {
-        if (!confirm("Are you sure you want to delete this client rate?")) {
-            return;
-        }
-
-        await deleteClientProductRate.mutateAsync(id);
-    };
-
-    const handleToggleActive = async (
-        rate: ClientProductRate,
-    ) => {
-        await updateClientProductRate.mutateAsync({
-            id: rate.id,
-            data: {
-                is_active: !rate.is_active,
-            },
-        });
-    };
-
-    return (
-        <MasterSection
-            title="Client Product Rates"
-            action={
-                !isAdding ? (
-                    <Button
-                        size="sm"
-                        onClick={() => setIsAdding(true)}
-                    >
-                        <Plus className="mr-2 size-4" />
-                        Add Client Rate
-                    </Button>
-                ) : undefined
-            }
+  return (
+    <MasterSection
+      title="Client Product Rates"
+      action={
+        !isAdding ? (
+          <MasterAddButton
+            size="sm"
+            label="Add Client Rate"
+            onClick={() => setIsAdding(true)}
+          />
+        ) : undefined
+      }
+    >
+      {isAdding && (
+        <MasterInlineForm
+          title={editingRateId ? "Edit Client Rate" : "Add Client Rate"}
+          onClose={resetForm}
+          disabled={isSaving}
         >
+          <MasterDataSelector
+            id="client-rate-link"
+            label="Distributor"
+            placeholder="Select distributor"
+            value={productLinkId ?? undefined}
+            onChange={(value) => setProductLinkId(value ?? null)}
+            options={productLinks}
+            isLoading={false}
+            required
+            getOptionLabel={(link) => link.distributor.name}
+            getOptionValue={(link) => link.id}
+            disabled={editingRateId !== null}
+          />
 
-            {isAdding && (
-                <div className="rounded-lg border p-4">
-                    <div className="flex items-center justify-between">
-                        <p className="font-medium">
-                            Add Client Rate
-                        </p>
+          <MasterDataSelector
+            id="client-rate-client"
+            label="Client"
+            placeholder="Select client"
+            value={clientId ?? undefined}
+            onChange={(value) => setClientId(value ?? null)}
+            options={clients}
+            isLoading={isClientsLoading}
+            error={isClientsError ? "Failed to load clients." : undefined}
+            required
+            getOptionLabel={(client) => client.name}
+            getOptionValue={(client) => client.id}
+            disabled={editingRateId !== null}
+          />
 
-                        <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            onClick={() => setIsAdding(false)}
-                        >
-                            <X className="size-4" />
-                        </Button>
-                    </div>
+          <MasterField
+            label="Selling Rate"
+            htmlFor="client-rate-selling"
+            required
+          >
+            <Input
+              id="client-rate-selling"
+              type="number"
+              step="0.01"
+              min="0"
+              value={sellingRate}
+              onChange={(event) => setSellingRate(event.target.value)}
+              placeholder="Enter selling rate"
+            />
+          </MasterField>
 
-                    <div className="mt-4 space-y-4">
-                        <div className="space-y-2">
-                            <label className="text-sm font-medium">
-                                Distributor
-                            </label>
+          <div className="grid grid-cols-2 gap-4">
+            <MasterField label="Effective From" htmlFor="client-rate-from">
+              <MasterDatePicker
+                id="client-rate-from"
+                value={effectiveFrom}
+                onChange={setEffectiveFrom}
+                ariaLabel="Select effective from date"
+              />
+            </MasterField>
 
-                            <select
-                                value={productLinkId ?? ""}
-                                onChange={(event) =>
-                                    setProductLinkId(
-                                        event.target.value
-                                            ? Number(event.target.value)
-                                            : null,
-                                    )
-                                }
-                                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-                            >
-                                <option value="">
-                                    Select distributor
-                                </option>
+            <MasterField label="Effective To" htmlFor="client-rate-to">
+              <MasterDatePicker
+                id="client-rate-to"
+                value={effectiveTo}
+                onChange={setEffectiveTo}
+                disabledBefore={effectiveFrom || undefined}
+                ariaLabel="Select effective to date"
+              />
+            </MasterField>
+          </div>
 
-                                {productLinks.map((link) => (
-                                    <option key={link.id} value={link.id}>
-                                        {link.distributor.name}
-                                    </option>
-                                ))}
-                            </select>
-                        </div>
+          <MasterActiveField
+            id="client-rate-active"
+            checked={isActive}
+            onCheckedChange={setIsActive}
+            description="Inactive client rates are excluded from active rate selection."
+          />
 
-                        <div className="space-y-2">
-                            <label className="text-sm font-medium">
-                                Client
-                            </label>
+          <MasterFormFooter
+            isSubmitting={isSaving}
+            canSubmit={
+              !!clientId && !!productLinkId && isValidRate(sellingRate)
+            }
+            submitLabel={
+              editingRateId ? "Update Client Rate" : "Add Client Rate"
+            }
+            onCancel={resetForm}
+            onSubmit={editingRateId ? handleUpdate : handleCreate}
+          />
+        </MasterInlineForm>
+      )}
 
-                            <select
-                                value={clientId ?? ""}
-                                onChange={(event) =>
-                                    setClientId(
-                                        event.target.value
-                                            ? Number(event.target.value)
-                                            : null,
-                                    )
-                                }
-                                disabled={isClientsLoading}
-                                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-                            >
-                                <option value="">
-                                    {isClientsLoading
-                                        ? "Loading clients..."
-                                        : "Select client"}
-                                </option>
+      <MasterTable
+        headers={[
+          {
+            label: "Distributor",
+            align: "left",
+          },
+          {
+            label: "Client",
+            align: "left",
+          },
+          {
+            label: "Rate (₹)",
+            align: "right",
+          },
+          {
+            label: "Effective",
+            align: "left",
+          },
+          {
+            label: "Status",
+            align: "center",
+          },
+        ]}
+        hasActions
+        empty={allClientRates.length === 0}
+        emptyMessage="No client rates configured."
+      >
+        {allClientRates.map((item) => {
+          const isCurrent = isRateCurrent(
+            item.effective_from,
+            item.effective_to,
+          );
 
-                                {clients.map((client) => (
-                                    <option key={client.id} value={client.id}>
-                                        {client.name}
-                                    </option>
-                                ))}
-                            </select>
+          const isExpired = isRateExpired(item.effective_to);
 
-                            {isClientsError && (
-                                <p className="text-xs text-destructive">
-                                    Failed to load clients.
-                                </p>
-                            )}
-                        </div>
-
-                        <div className="space-y-2">
-                            <label className="text-sm font-medium">
-                                Selling Rate
-                            </label>
-
-                            <input
-                                type="number"
-                                step="0.01"
-                                min="0"
-                                value={sellingRate}
-                                onChange={(event) =>
-                                    setSellingRate(event.target.value)
-                                }
-                                placeholder="Enter selling rate"
-                                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-                            />
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-4">
-                            <div className="space-y-2">
-                                <label className="text-sm font-medium">
-                                    Effective From
-                                </label>
-
-                                <input
-                                    type="date"
-                                    value={effectiveFrom}
-                                    onChange={(event) =>
-                                        setEffectiveFrom(event.target.value)
-                                    }
-                                    className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-                                />
-                            </div>
-
-                            <div className="space-y-2">
-                                <label className="text-sm font-medium">
-                                    Effective To
-                                </label>
-
-                                <input
-                                    type="date"
-                                    value={effectiveTo}
-                                    onChange={(event) =>
-                                        setEffectiveTo(event.target.value)
-                                    }
-                                    className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-                                />
-                            </div>
-                        </div>
-
-                        <label className="flex items-center gap-2 text-sm">
-                            <input
-                                type="checkbox"
-                                checked={isActive}
-                                onChange={(event) =>
-                                    setIsActive(event.target.checked)
-                                }
-                            />
-
-                            Active
-                        </label>
-
-                        <div className="flex justify-end gap-2">
-                            <Button
-                                variant="outline"
-                                onClick={resetForm}
-                                disabled={
-                                    createClientProductRate.isPending ||
-                                    updateClientProductRate.isPending
-                                }
-                            >
-                                Cancel
-                            </Button>
-
-                            <Button
-                                onClick={
-                                    editingRateId
-                                        ? handleUpdate
-                                        : handleCreate
-                                }
-                                disabled={
-                                    !clientId ||
-                                    !productLinkId ||
-                                    !sellingRate ||
-                                    createClientProductRate.isPending ||
-                                    updateClientProductRate.isPending
-                                }
-                            >
-                                {createClientProductRate.isPending ||
-                                    updateClientProductRate.isPending
-                                    ? "Saving..."
-                                    : editingRateId
-                                        ? "Update Client Rate"
-                                        : "Add Client Rate"}
-                            </Button>
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            <MasterTable
-                headers={[
-                    {
-                        label: "Distributor",
-                        align: "left",
-                    },
-                    {
-                        label: "Client",
-                        align: "left",
-                    },
-                    {
-                        label: "Rate (₹)",
-                        align: "right",
-                    },
-                    {
-                        label: "Effective",
-                        align: "left",
-                    },
-                    {
-                        label: "Status",
-                        align: "center",
-                    },
-                    {
-                        label: "Actions",
-                        align: "center",
-                    },
-                ]}
-                empty={allClientRates.length === 0}
-                emptyMessage="No client rates configured."
+          return (
+            <MasterTableRow
+              key={item.id}
+              className={isExpired ? "opacity-50" : undefined}
             >
-                {allClientRates.map((item) => {
-                    const isCurrent = isRateCurrent(
-                        item.effective_from,
-                        item.effective_to,
-                    );
+              <MasterTableCell>{item.distributorName}</MasterTableCell>
 
-                    const isExpired = isRateExpired(
-                        item.effective_to,
-                    );
+              <MasterTableCell>{item.master_client.name}</MasterTableCell>
 
-                    return (
-                        <MasterTableRow
-                            key={item.id}
-                            className={
-                                isExpired
-                                    ? "opacity-50"
-                                    : undefined
-                            }
-                        >
-                            <MasterTableCell>
-                                {item.distributorName}
-                            </MasterTableCell>
+              <MasterTableCell align="right" className="font-mono">
+                ₹{Number(item.selling_rate).toFixed(2)}
+              </MasterTableCell>
 
-                            <MasterTableCell>
-                                {item.master_client.name}
-                            </MasterTableCell>
+              <MasterTableCell className="text-xs text-muted-foreground">
+                {formatDateForDisplay(item.effective_from)} to{" "}
+                {item.effective_to
+                  ? formatDateForDisplay(item.effective_to)
+                  : "—"}
+              </MasterTableCell>
 
-                            <MasterTableCell
-                                align="right"
-                                className="font-mono"
-                            >
-                                ₹
-                                {Number(
-                                    item.selling_rate,
-                                ).toFixed(2)}
-                            </MasterTableCell>
+              <MasterTableCell align="center">
+                <MasterStatusBadge
+                  active={isCurrent}
+                  label={
+                    isCurrent ? "Current" : isExpired ? "Expired" : "Future"
+                  }
+                />
+              </MasterTableCell>
 
-                            <MasterTableCell className="text-xs text-muted-foreground">
-                                {formatDateForDisplay(
-                                    item.effective_from,
-                                )}{" "}
-                                to{" "}
-                                {item.effective_to
-                                    ? formatDateForDisplay(
-                                        item.effective_to,
-                                    )
-                                    : "—"}
-                            </MasterTableCell>
-
-                            <MasterTableCell align="center">
-                                <Badge
-                                    variant={
-                                        isCurrent
-                                            ? "default"
-                                            : "secondary"
-                                    }
-                                    className="text-xs"
-                                >
-                                    {isCurrent
-                                        ? "Current"
-                                        : isExpired
-                                            ? "Expired"
-                                            : "Future"}
-                                </Badge>
-                            </MasterTableCell>
-
-                            <MasterTableActions>
-                                <Button
-                                    variant="ghost"
-                                    size="icon-sm"
-                                    title="Edit client rate"
-                                    onClick={() =>
-                                        handleEdit(item)
-                                    }
-                                >
-                                    <Pencil className="size-4" />
-                                </Button>
-
-                                <Button
-                                    variant="ghost"
-                                    size="icon-sm"
-                                    onClick={() =>
-                                        handleDelete(item.id)
-                                    }
-                                    disabled={
-                                        deleteClientProductRate.isPending
-                                    }
-                                >
-                                    <Trash2 className="size-4" />
-                                </Button>
-                            </MasterTableActions>
-                        </MasterTableRow>
-                    );
-                })}
-            </MasterTable>
-        </MasterSection>
-    );
+              <MasterTableActions
+                entity="client rate"
+                name={`${item.master_client.name} rate`}
+                onEdit={() => handleEdit(item)}
+                onDelete={() => setRateToDelete(item)}
+                isDeleting={deleteClientProductRate.isPending}
+              />
+            </MasterTableRow>
+          );
+        })}
+      </MasterTable>
+      <MasterConfirmDialog
+        open={rateToDelete !== null}
+        title="Delete client rate"
+        description="Delete this client rate? This cannot be undone."
+        isPending={deleteClientProductRate.isPending}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setRateToDelete(null)}
+      />
+    </MasterSection>
+  );
 }

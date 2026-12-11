@@ -1,13 +1,9 @@
-import { Edit, Trash2 } from "lucide-react";
-
-import { Badge } from "@/shared/components/ui/badge";
-import { Button } from "@/shared/components/ui/button";
-
 import {
   MasterTable,
   MasterTableRow,
   MasterTableCell,
   MasterTableActions,
+  MasterStatusBadge,
 } from "../../shared/components";
 
 import type { Dairy } from "../types/dairies.types";
@@ -38,12 +34,8 @@ export function DairiesTable({
           label: "Status",
           align: "center",
         },
-        {
-          label: "Actions",
-          align: "center",
-          className: "w-[140px]",
-        },
       ]}
+      hasActions
       empty={dairies.length === 0}
       emptyMessage="No dairies found"
     >
@@ -53,44 +45,19 @@ export function DairiesTable({
             {dairy.name}
           </MasterTableCell>
 
-          <MasterTableCell>
-            {dairy.city ?? "—"}
-          </MasterTableCell>
+          <MasterTableCell>{dairy.city ?? "—"}</MasterTableCell>
 
           <MasterTableCell align="center">
-            <Badge
-              variant={
-                dairy.is_active
-                  ? "default"
-                  : "secondary"
-              }
-            >
-              {dairy.is_active
-                ? "Active"
-                : "Inactive"}
-            </Badge>
+            <MasterStatusBadge active={dairy.is_active} />
           </MasterTableCell>
 
-          <MasterTableActions>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title="Edit dairy"
-              onClick={() => onEdit(dairy.id)}
-            >
-              <Edit className="size-4" />
-            </Button>
-
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title="Delete dairy"
-              onClick={() => onDelete(dairy.id)}
-              disabled={isDeleting}
-            >
-              <Trash2 className="size-4" />
-            </Button>
-          </MasterTableActions>
+          <MasterTableActions
+            entity="dairy"
+            name={dairy.name}
+            onEdit={() => onEdit(dairy.id)}
+            onDelete={() => onDelete(dairy.id)}
+            isDeleting={isDeleting}
+          />
         </MasterTableRow>
       ))}
     </MasterTable>

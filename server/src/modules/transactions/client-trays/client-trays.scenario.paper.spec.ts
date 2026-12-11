@@ -95,7 +95,7 @@ describe('Client Trays and the Paper module', () => {
         ),
       ]);
       const msg = JSON.stringify(save.body);
-      expect(revert.status, JSON.stringify(revert.body)).toBe(201);
+      expect(revert.status, JSON.stringify(revert.body)).toBe(200);
       expect([200, 400], `run ${i}: ${msg}`).toContain(save.status);
       expect(await status(s.sheet.paperId)).toBe('NIGHT_SUBMITTED');
 

@@ -61,11 +61,7 @@ export class DistributorTransferRepository {
           },
         },
 
-        product_link: {
-          include: {
-            distributor: true,
-          },
-        },
+        supplier_distributor: true,
       },
 
       orderBy: [
@@ -148,7 +144,9 @@ export class DistributorTransferRepository {
       (row) =>
         `${row.supplier_distributor_id}_${row.owner_distributor_id}_${row.product_id}`,
       (existingRow, incomingRow) =>
-        Number(existingRow.transfer_qty) !== Number(incomingRow.transfer_qty),
+        Number(existingRow.transfer_qty) !== Number(incomingRow.transfer_qty) ||
+        // legacy rows without a label get one; a stored label is never rewritten
+        (existingRow.product_label === null && !!incomingRow.product_label),
     );
     if (toDelete.length > 0) {
       await db.distributor_transfer.deleteMany({
@@ -158,7 +156,10 @@ export class DistributorTransferRepository {
     for (const { existingRow, incomingRow } of toUpdate) {
       await db.distributor_transfer.update({
         where: { id: existingRow.id },
-        data: { transfer_qty: incomingRow.transfer_qty },
+        data: {
+          transfer_qty: incomingRow.transfer_qty,
+          product_label: existingRow.product_label ?? incomingRow.product_label,
+        },
       });
     }
     if (toInsert.length > 0) {

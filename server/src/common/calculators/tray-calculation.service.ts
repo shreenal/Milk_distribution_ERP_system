@@ -101,17 +101,17 @@ export class TrayCalculationService {
     return matchingRules[0];
   }
 
-  resolveFrozenTrayTypeId(
-    item: { tray_type_id?: number | null; master_product: TrayRuleProduct },
-    trayRules: ProductTrayRule[],
-  ): number | null {
-    if (item.tray_type_id !== null && item.tray_type_id !== undefined) {
-      return item.tray_type_id;
-    }
-
-    const rule = this.resolveTrayRule(item.master_product, trayRules);
-
-    return rule?.tray_type_id ?? null;
+  /**
+   * OD-10.5: the tray type of a line or purchase entry is decided once, when
+   * it is created, and is never looked up again. null means "no tray rule
+   * matched at that time". Falling back to today's rules here used to let a
+   * rule added later change the tray ledgers of old papers on the next
+   * recalculation, reopen or cascade.
+   */
+  resolveFrozenTrayTypeId(item: {
+    tray_type_id?: number | null;
+  }): number | null {
+    return item.tray_type_id ?? null;
   }
 
   /**
@@ -124,13 +124,15 @@ export class TrayCalculationService {
    */
   buildTakenMap(
     items: TrayTakenItem[],
-    trayRules: ProductTrayRule[],
+    // OD-10.5: no longer consulted (the stored tray type is the truth). Kept so
+    // existing callers keep compiling.
+    _trayRules: ProductTrayRule[],
     useOrderedQuantity: boolean,
   ): Map<string, number> {
     const totals = new Map<string, Decimal>();
 
     for (const item of items) {
-      const trayTypeId = this.resolveFrozenTrayTypeId(item, trayRules);
+      const trayTypeId = this.resolveFrozenTrayTypeId(item);
 
       if (trayTypeId === null) {
         continue;
@@ -310,12 +312,14 @@ export class TrayCalculationService {
    */
   buildDairyTakenByKey(
     purchaseEntries: PurchaseEntry[],
-    trayRules: ProductTrayRule[],
+    // OD-10.5: no longer consulted (the stored tray type is the truth).
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    _trayRules: ProductTrayRule[],
   ): Map<string, number> {
     const totals = new Map<string, Decimal>();
 
     for (const entry of purchaseEntries) {
-      const trayTypeId = this.resolveFrozenTrayTypeId(entry, trayRules);
+      const trayTypeId = this.resolveFrozenTrayTypeId(entry);
 
       if (trayTypeId === null) {
         continue;

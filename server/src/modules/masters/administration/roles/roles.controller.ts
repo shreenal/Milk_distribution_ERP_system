@@ -4,7 +4,6 @@ import {
   Delete,
   Get,
   Param,
-  ParseIntPipe,
   Patch,
   Post,
   UseGuards,
@@ -13,7 +12,7 @@ import {
 import { JwtAuthGuard } from '../../../transactions/auth/auth.guard.js';
 import { RolesGuard } from '../../../transactions/auth/roles.guard.js';
 import { Roles } from '../../../transactions/auth/roles.decorator.js';
-
+import { ParseIdPipe } from '../../../../common/pipes/parse-id.pipe.js';
 import { CreateRolesDto } from './dto/create-roles.dto.js';
 import { UpdateRolesDto } from './dto/update-roles.dto.js';
 import { RolesService } from './roles.service.js';
@@ -30,7 +29,7 @@ export class RolesController {
   }
 
   @Get(':id')
-  findById(@Param('id', ParseIntPipe) id: number) {
+  findById(@Param('id', ParseIdPipe) id: number) {
     return this.rolesService.findById(id);
   }
 
@@ -40,12 +39,12 @@ export class RolesController {
   }
 
   @Patch(':id')
-  update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateRolesDto) {
+  update(@Param('id', ParseIdPipe) id: number, @Body() dto: UpdateRolesDto) {
     return this.rolesService.update(id, dto);
   }
 
   @Delete(':id')
-  delete(@Param('id', ParseIntPipe) id: number) {
+  delete(@Param('id', ParseIdPipe) id: number) {
     return this.rolesService.delete(id);
   }
 }

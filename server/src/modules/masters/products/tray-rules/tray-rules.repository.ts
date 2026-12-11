@@ -5,6 +5,7 @@ import { PrismaService } from '../../../../prisma/prisma.service.js';
 
 import { CreateTrayRuleDto } from './dto/create-tray-rule.dto.js';
 import { UpdateTrayRuleDto } from './dto/update-tray-rule.dto.js';
+import { PrismaOrTransaction } from '../../../../types/transaction.types.js';
 
 const trayRuleInclude = {
   master_product_group: true,
@@ -39,8 +40,8 @@ export class TrayRulesRepository {
     });
   }
 
-  findById(id: number) {
-    return this.prisma.product_tray_rule.findUnique({
+  findById(id: number, db: PrismaOrTransaction = this.prisma) {
+    return db.product_tray_rule.findUnique({
       where: { id },
       include: trayRuleInclude,
     });
@@ -52,8 +53,9 @@ export class TrayRulesRepository {
     productTypeId: number | null,
     packagingTypeId: number | null,
     trayTypeId: number,
+    db: PrismaOrTransaction = this.prisma,
   ) {
-    return this.prisma.product_tray_rule.findFirst({
+    return db.product_tray_rule.findFirst({
       where: {
         product_group_id: productGroupId,
         brand_id: brandId,
@@ -63,15 +65,19 @@ export class TrayRulesRepository {
       },
     });
   }
-  create(dto: CreateTrayRuleDto) {
-    return this.prisma.product_tray_rule.create({
+  create(dto: CreateTrayRuleDto, db: PrismaOrTransaction = this.prisma) {
+    return db.product_tray_rule.create({
       data: dto,
       include: trayRuleInclude,
     });
   }
 
-  update(id: number, dto: UpdateTrayRuleDto) {
-    return this.prisma.product_tray_rule.update({
+  update(
+    id: number,
+    dto: UpdateTrayRuleDto,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.product_tray_rule.update({
       where: { id },
       data: dto,
       include: trayRuleInclude,

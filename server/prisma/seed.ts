@@ -7,6 +7,28 @@ const adapter = new PrismaPg(process.env.DATABASE_URL!);
 const prisma = new PrismaClient({ adapter });
 
 async function main() {
+
+    // SEC-1: this script deletes every row and creates users. It must never
+    // touch a production database, and it must be asked for explicitly.
+    if (process.env.NODE_ENV === 'production') {
+        throw new Error('Refusing to seed: NODE_ENV is production.');
+    }
+
+    if (process.env.SEED_CONFIRM !== '1') {
+        throw new Error(
+            'Refusing to seed: set SEED_CONFIRM=1 to confirm that all data is deleted.',
+        );
+    }
+
+    // SEC-2: no password lives in the repository. The caller supplies it.
+    const seedPassword = process.env.SEED_PASSWORD;
+
+    if (!seedPassword) {
+        throw new Error(
+            'Refusing to seed: set SEED_PASSWORD to the password for the seed users.',
+        );
+    }
+
     console.log('Seeding master data...');
 
     // ------------------------------------------------------------
@@ -79,7 +101,7 @@ async function main() {
         data: { name: 'EMPLOYEE' },
     });
 
-    const hashedPassword = await bcrypt.hash('password123', 10);
+    const hashedPassword = await bcrypt.hash(seedPassword, 10);
 
     await prisma.users.createMany({
         data: [
@@ -402,7 +424,6 @@ async function main() {
                     `${trayOrderUnit.id}_20_10_L`,
                 )!.id,
                 gst_percentage: '0',
-                is_gst_inclusive: false,
                 show_by_default: true,
                 is_active: true,
             },
@@ -420,7 +441,6 @@ async function main() {
                     `${trayOrderUnit.id}_10_10_L`,
                 )!.id,
                 gst_percentage: '0',
-                is_gst_inclusive: false,
                 is_active: true,
             },
         }),
@@ -437,7 +457,6 @@ async function main() {
                     `${trayOrderUnit.id}_20_10_L`,
                 )!.id,
                 gst_percentage: '0',
-                is_gst_inclusive: false,
                 is_active: true,
             },
         }),
@@ -454,7 +473,6 @@ async function main() {
                     `${boxOrderUnit.id}_24_4.8_KG`,
                 )!.id,
                 gst_percentage: '5',
-                is_gst_inclusive: true,
                 is_active: true,
             },
         }),
@@ -471,7 +489,6 @@ async function main() {
                     `${boxOrderUnit.id}_24_9.6_KG`,
                 )!.id,
                 gst_percentage: '5',
-                is_gst_inclusive: true,
                 is_active: true,
             },
         }),
@@ -488,7 +505,6 @@ async function main() {
                     `${trayOrderUnit.id}_20_10_L`,
                 )!.id,
                 gst_percentage: '0',
-                is_gst_inclusive: false,
                 is_active: true,
             },
         }),
@@ -506,7 +522,6 @@ async function main() {
                 )!.id,
 
                 gst_percentage: '5',
-                is_gst_inclusive: true,
                 is_active: true,
             },
         }),
@@ -523,7 +538,6 @@ async function main() {
                     `${trayOrderUnit.id}_10_10_L`,
                 )!.id,
                 gst_percentage: '0',
-                is_gst_inclusive: false,
                 show_by_default: true,
                 is_active: true,
             },
@@ -541,7 +555,6 @@ async function main() {
                     `${trayOrderUnit.id}_20_10_L`,
                 )!.id,
                 gst_percentage: '0',
-                is_gst_inclusive: false,
                 is_active: true,
             },
         }),
@@ -558,7 +571,6 @@ async function main() {
                     `${boxOrderUnit.id}_24_4.8_L`,
                 )!.id,
                 gst_percentage: '5',
-                is_gst_inclusive: true,
                 is_active: true,
             },
         }),

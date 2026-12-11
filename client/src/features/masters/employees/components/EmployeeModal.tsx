@@ -1,32 +1,19 @@
-import { useEffect, useState } from "react";
-
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/shared/components/ui/dialog";
+import { useState, type FormEvent } from "react";
 import { Input } from "@/shared/components/ui/input";
-import { Label } from "@/shared/components/ui/label";
-import { Button } from "@/shared/components/ui/button";
-import { Switch } from "@/shared/components/ui/switch";
-
-import type {
-  CreateEmployeeRequest,
-  Employee,
-  UpdateEmployeeRequest,
-} from "../types/employees.types";
+import type { CreateEmployeeRequest, Employee } from "../types/employees.types";
+import {
+  MasterActiveField,
+  MasterField,
+  MasterFormFooter,
+  MasterFormModal,
+} from "../../shared/components";
 
 interface EmployeeModalProps {
   open: boolean;
   employee: Employee | null;
   isSubmitting?: boolean;
   onClose: () => void;
-  onSubmit: (
-    data:
-      | CreateEmployeeRequest
-      | UpdateEmployeeRequest,
-  ) => Promise<void>;
+  onSubmit: (data: CreateEmployeeRequest) => Promise<void>;
 }
 
 export function EmployeeModal({
@@ -36,145 +23,170 @@ export function EmployeeModal({
   onClose,
   onSubmit,
 }: EmployeeModalProps) {
-  const [name, setName] = useState("");
-  const [contact, setContact] = useState("");
-  const [isActive, setIsActive] = useState(true);
+  return (
+    // <Dialog
+    //   open={open}
+    //   onOpenChange={(value) => {
+    //     if (!value && !isSubmitting) {
+    //       onClose();
+    //     }
+    //   }}
+    // >
+    //   <DialogContent>
+    //     <DialogHeader>
+    //       <DialogTitle>
+    //         {employee ? "Edit Employee" : "Add Employee"}
+    //       </DialogTitle>
+    //     </DialogHeader>
+
+    //     {/*
+    //       The form owns its state and is mounted only while the dialog is
+    //       open, so values are initialised once per open. Background refetches
+    //       of the list can no longer overwrite what the user is typing.
+    //     */}
+    //     {open && (
+    //       <EmployeeForm
+    //         key={employee?.id ?? "new"}
+    //         employee={employee}
+    //         isSubmitting={isSubmitting}
+    //         onClose={onClose}
+    //         onSubmit={onSubmit}
+    //       />
+    //     )}
+    //   </DialogContent>
+    // </Dialog>
+    <MasterFormModal
+      open={open}
+      title={employee ? "Edit Employee" : "Add Employee"}
+      isSubmitting={isSubmitting}
+      onClose={onClose}
+    >
+      <EmployeeForm
+        key={employee?.id ?? "new"}
+        employee={employee}
+        isSubmitting={isSubmitting}
+        onClose={onClose}
+        onSubmit={onSubmit}
+      />
+    </MasterFormModal>
+  );
+}
+
+type EmployeeFormProps = Omit<EmployeeModalProps, "open">;
+
+function EmployeeForm({
+  employee,
+  isSubmitting = false,
+  onClose,
+  onSubmit,
+}: EmployeeFormProps) {
+  const [name, setName] = useState(employee?.name ?? "");
+  const [contact, setContact] = useState(employee?.contact ?? "");
+  const [isActive, setIsActive] = useState(employee?.is_active ?? true);
 
   const isEditing = employee !== null;
+  const trimmedName = name.trim();
 
-  useEffect(() => {
-    if (employee) {
-      setName(employee.name);
-      setContact(employee.contact ?? "");
-      setIsActive(employee.is_active);
-    } else {
-      setName("");
-      setContact("");
-      setIsActive(true);
-    }
-  }, [employee, open]);
-
-  const handleSubmit = async (
-    event: React.FormEvent,
-  ) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (!name.trim()) {
+    if (isSubmitting || !trimmedName) {
       return;
     }
 
+    // null (not undefined) so clearing a field actually reaches the backend.
     await onSubmit({
-      name: name.trim(),
+      name: trimmedName,
       contact: contact.trim() || null,
       is_active: isActive,
     });
   };
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(value) => {
-        if (!value && !isSubmitting) {
-          onClose();
-        }
-      }}
-    >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>
-            {isEditing
-              ? "Edit Employee"
-              : "Add Employee"}
-          </DialogTitle>
-        </DialogHeader>
+    <form onSubmit={handleSubmit} className="space-y-5">
+      {/* <Field>
+        <FieldLabel htmlFor="employee-name">
+          Name <span className="text-destructive">*</span>
+        </FieldLabel> */}
+      <MasterField label="Name" htmlFor="employee-name" required>
+        <Input
+          id="employee-name"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          maxLength={100}
+          required
+          disabled={isSubmitting}
+          placeholder="Enter employee name"
+        />
+      </MasterField>
 
-        <form
-          onSubmit={handleSubmit}
-          className="space-y-5"
+      {/* <Field>
+        <FieldLabel htmlFor="employee-contact">
+          Contact
+        </FieldLabel> */}
+      <MasterField label="Contact" htmlFor="employee-contact">
+        <Input
+          id="employee-contact"
+          value={contact}
+          onChange={(event) => setContact(event.target.value)}
+          maxLength={20}
+          disabled={isSubmitting}
+          placeholder="Enter contact number"
+        />
+      </MasterField>
+
+      {/* <Field orientation="horizontal">
+        <FieldContent>
+          <FieldLabel htmlFor="employee-active">
+            Active
+          </FieldLabel>
+
+          <FieldDescription>
+            Inactive employees are left out of the active list used for selection.
+          </FieldDescription>
+        </FieldContent>
+
+        <Switch
+          id="employee-active"
+          checked={isActive}
+          onCheckedChange={setIsActive}
+          disabled={isSubmitting}
+        />
+      </Field> */}
+      <MasterActiveField
+        id="employee-active"
+        checked={isActive}
+        onCheckedChange={setIsActive}
+        disabled={isSubmitting}
+        description="Inactive employees are left out of the active list used for selection."
+      />
+      {/* <div className="flex justify-end gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={onClose}
+          disabled={isSubmitting}
         >
-          <div className="space-y-2">
-            <Label htmlFor="employee-name">
-              Name{" "}
-              <span className="text-destructive">
-                *
-              </span>
-            </Label>
+          Cancel
+        </Button>
 
-            <Input
-              id="employee-name"
-              value={name}
-              onChange={(event) =>
-                setName(event.target.value)
-              }
-              maxLength={100}
-              required
-              disabled={isSubmitting}
-              placeholder="Enter employee name"
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="employee-contact">
-              Contact
-            </Label>
-
-            <Input
-              id="employee-contact"
-              value={contact}
-              onChange={(event) =>
-                setContact(event.target.value)
-              }
-              maxLength={20}
-              disabled={isSubmitting}
-              placeholder="Enter contact number"
-            />
-          </div>
-
-          <div className="flex items-center justify-between">
-            <div>
-              <Label htmlFor="employee-active">
-                Active
-              </Label>
-
-              <p className="text-xs text-muted-foreground">
-                Inactive employees cannot be used as
-                active master data.
-              </p>
-            </div>
-
-            <Switch
-              id="employee-active"
-              checked={isActive}
-              onCheckedChange={setIsActive}
-              disabled={isSubmitting}
-            />
-          </div>
-
-          <div className="flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={onClose}
-              disabled={isSubmitting}
-            >
-              Cancel
-            </Button>
-
-            <Button
-              type="submit"
-              disabled={
-                isSubmitting || !name.trim()
-              }
-            >
-              {isSubmitting
-                ? "Saving..."
-                : isEditing
-                  ? "Update Employee"
-                  : "Create Employee"}
-            </Button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
+        <Button
+          type="submit"
+          disabled={isSubmitting || !trimmedName}
+        >
+          {isSubmitting
+            ? "Saving..."
+            : isEditing
+              ? "Update Employee"
+              : "Create Employee"}
+        </Button>
+      </div> */}
+      <MasterFormFooter
+        isSubmitting={isSubmitting}
+        canSubmit={!!trimmedName}
+        submitLabel={isEditing ? "Update Employee" : "Create Employee"}
+        onCancel={onClose}
+      />
+    </form>
   );
 }

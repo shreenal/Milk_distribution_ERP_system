@@ -1,13 +1,8 @@
-import { useMemo, useState } from "react";
-
-
+import { useState, useMemo } from "react";
 import { ProductTypesTable } from "../components/ProductTypesTable";
 import { ProductTypeModal } from "../components/ProductTypeModal";
-import { Plus } from "lucide-react";
-
-import { Button } from "@/shared/components/ui/button";
-import { MasterPageHeader } from "../../shared/components/MasterPageHeader";
 import { MasterSearch } from "../../shared/components/MasterSearch";
+import { useBrandsActive } from "../../brands/queries/useBrands";
 
 import { useProductTypes } from "../queries/useProductTypes";
 
@@ -15,24 +10,29 @@ import { useCreateProductType } from "../mutations/useCreateProductType";
 import { useUpdateProductType } from "../mutations/useUpdateProductType";
 import { useDeleteProductType } from "../mutations/useDeleteProductType";
 
-import { useBrandsActive } from "../../brands/queries/useBrands";
-
 import type {
+  ProductType,
   CreateProductTypeRequest,
-  UpdateProductTypeRequest,
 } from "../types/product-types.types";
+import {
+  MasterAddButton,
+  MasterConfirmDialog,
+  MasterPageHeader,
+  MasterPageState,
+} from "../../shared/components";
 
 export default function ProductTypesPage() {
   const [search, setSearch] = useState("");
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingProductTypeId, setEditingProductTypeId] =
-    useState<number | null>(null);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [itemToDelete, setItemToDelete] = useState<ProductType | null>(null);
 
-  const {
-    data: productTypes = [],
-    isLoading: isProductTypesLoading,
-    isError: isProductTypesError,
-  } = useProductTypes();
+  const { data, isLoading, isError, isFetching, error, refetch } =
+    useProductTypes();
+
+  const createItem = useCreateProductType();
+  const updateItem = useUpdateProductType();
+  const deleteItem = useDeleteProductType();
 
   const {
     data: brands = [],
@@ -40,113 +40,101 @@ export default function ProductTypesPage() {
     isError: isBrandsError,
   } = useBrandsActive();
 
-  const createProductType = useCreateProductType();
-  const updateProductType = useUpdateProductType();
-  const deleteProductType = useDeleteProductType();
+  const items = data ?? [];
 
-  const editingProductType =
-    productTypes.find(
-      (productType) =>
-        productType.id === editingProductTypeId,
-    ) ?? null;
+  const editingItem = items.find((item) => item.id === editingId) ?? null;
 
-  const filteredProductTypes = useMemo(() => {
+  // If the record being edited disappears (e.g. deleted elsewhere), close the
+  // dialog instead of silently switching it to "Add" mode.
+  const isModalVisible =
+    isModalOpen && (editingId === null || editingItem !== null);
+
+  const isSubmitting = createItem.isPending || updateItem.isPending;
+
+  const filteredItems = useMemo(() => {
     const term = search.trim().toLowerCase();
 
     if (!term) {
-      return productTypes;
+      return items;
     }
 
-    return productTypes.filter((productType) =>
-      [
-        productType.name,
-        productType.master_brand.name,
-      ].some((value) =>
+    return items.filter((item) =>
+      [item.name, item.master_brand.name].some((value) =>
         value.toLowerCase().includes(term),
       ),
     );
-  }, [productTypes, search]);
+  }, [items, search]);
 
   const handleAdd = () => {
-    setEditingProductTypeId(null);
+    setEditingId(null);
     setIsModalOpen(true);
   };
 
   const handleEdit = (id: number) => {
-    setEditingProductTypeId(id);
+    setEditingId(id);
     setIsModalOpen(true);
   };
 
+  const closeModal = () => {
+    setIsModalOpen(false);
+    setEditingId(null);
+  };
+
   const handleCloseModal = () => {
-    if (
-      createProductType.isPending ||
-      updateProductType.isPending
-    ) {
+    if (isSubmitting) {
       return;
     }
 
-    setIsModalOpen(false);
-    setEditingProductTypeId(null);
+    closeModal();
   };
 
-  const handleSubmit = async (
-    data:
-      | CreateProductTypeRequest
-      | UpdateProductTypeRequest,
-  ) => {
-    if (editingProductTypeId === null) {
-      await createProductType.mutateAsync(
-        data as CreateProductTypeRequest,
-      );
-    } else {
-      await updateProductType.mutateAsync({
-        id: editingProductTypeId,
-        data: data as UpdateProductTypeRequest,
-      });
-    }
-
-    setIsModalOpen(false);
-    setEditingProductTypeId(null);
-  };
-
-  const handleDelete = async (id: number) => {
-    if (
-      !confirm(
-        "Are you sure you want to delete this product type?",
-      )
-    ) {
+  const handleSubmit = async (data: CreateProductTypeRequest) => {
+    try {
+      if (editingId === null) {
+        await createItem.mutateAsync(data);
+      } else {
+        await updateItem.mutateAsync({ id: editingId, data });
+      }
+    } catch {
+      // The mutation hook already showed the error; keep the modal open so
+      // the user's input is not lost.
       return;
     }
 
-    await deleteProductType.mutateAsync(id);
+    closeModal();
   };
 
-  if (isProductTypesLoading) {
-    return (
-      <div className="p-6 text-center text-muted-foreground">
-        Loading product types...
-      </div>
-    );
-  }
+  const handleDelete = (id: number) => {
+    setItemToDelete(items.find((item) => item.id === id) ?? null);
+  };
 
-  if (isProductTypesError) {
-    return (
-      <div className="p-6 text-center text-destructive">
-        Failed to load product types.
-      </div>
-    );
-  }
+  const handleConfirmDelete = async () => {
+    if (!itemToDelete) {
+      return;
+    }
+
+    try {
+      await deleteItem.mutateAsync(itemToDelete.id);
+    } catch {
+      // Error toast is shown by the mutation hook.
+    } finally {
+      setItemToDelete(null);
+    }
+  };
 
   return (
     <div className="space-y-6 p-6">
       <MasterPageHeader
         title="Product Types"
         description="Manage product type master records."
+        // action={
+        //   <Button onClick={handleAdd}>
+        //     <Plus className="mr-2 size-4" />
+        //     Add Product Type
+        //   </Button>
+        // }
         action={
-          <Button onClick={handleAdd}>
-            <Plus className="mr-2 size-4" />
-            Add Product Type
-          </Button>
+          <MasterAddButton label="Add Product Type" onClick={handleAdd} />
         }
       />
 
@@ -156,30 +144,61 @@ export default function ProductTypesPage() {
         placeholder="Search product types..."
       />
 
-      <ProductTypesTable
-        productTypes={filteredProductTypes}
-        onEdit={handleEdit}
-        onDelete={handleDelete}
-      />
+      {/* {isLoading ? (
+        <div className="p-6 text-center text-muted-foreground">
+          Loading product types...
+        </div>
+      ) : isError && !data ? (
+        <div className="space-y-3 p-6 text-center">
+          <p className="text-destructive">
+            {getApiErrorMessage(error, "Failed to load product types.")}
+          </p>
+
+          <Button
+            variant="outline"
+            onClick={() => refetch()}
+            disabled={isFetching}
+          >
+            Retry
+          </Button>
+        </div>
+      ) : ( */}
+      <MasterPageState
+        isLoading={isLoading}
+        isError={isError && !data}
+        error={error}
+        loadingMessage="Loading product types..."
+        errorMessage="Failed to load product types."
+        onRetry={() => refetch()}
+        isRetrying={isFetching}
+      >
+        <ProductTypesTable
+          productTypes={filteredItems}
+          onEdit={handleEdit}
+          onDelete={handleDelete}
+          isDeleting={deleteItem.isPending}
+        />
+      </MasterPageState>
 
       <ProductTypeModal
-        open={isModalOpen}
-        onClose={handleCloseModal}
-        productType={editingProductType}
+        open={isModalVisible}
+        productType={editingItem}
         brands={brands}
-        isSubmitting={
-          createProductType.isPending ||
-          updateProductType.isPending ||
-          isBrandsLoading
-        }
+        isBrandsLoading={isBrandsLoading}
+        brandsError={isBrandsError}
+        isSubmitting={isSubmitting}
+        onClose={handleCloseModal}
         onSubmit={handleSubmit}
       />
 
-      {isBrandsError && isModalOpen && (
-        <p className="text-sm text-destructive">
-          Failed to load brands.
-        </p>
-      )}
+      <MasterConfirmDialog
+        open={itemToDelete !== null}
+        title="Delete product type"
+        description={`Delete "${itemToDelete?.name ?? ""}"? This cannot be undone. A product type used by products or tray rules cannot be deleted.`}
+        isPending={deleteItem.isPending}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setItemToDelete(null)}
+      />
     </div>
   );
 }

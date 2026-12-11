@@ -7,10 +7,14 @@ import {
   HttpCode,
   Param,
   Post,
+  Req,
   UseGuards,
 } from '@nestjs/common';
+import type { Request } from 'express';
 
 import { OrdersService } from './orders.service.js';
+import { OrderRepriceService } from './services/order-reprice.service.js';
+import { RepriceOrdersDto } from './dto/reprice-orders.dto.js';
 
 import { JwtAuthGuard } from '../auth/auth.guard.js';
 
@@ -28,7 +32,10 @@ import { ParseIdPipe } from '../../../common/pipes/parse-id.pipe.js';
 @Controller('orders')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class OrdersController {
-  constructor(private readonly ordersService: OrdersService) {}
+  constructor(
+    private readonly ordersService: OrdersService,
+    private readonly orderRepriceService: OrderRepriceService,
+  ) {}
 
   @Get('sheet/:sheetId')
   @Roles('EMPLOYEE')
@@ -97,6 +104,19 @@ export class OrdersController {
     @Body() dto: AddProductDto,
   ) {
     return this.ordersService.addProductToSheet(sheetId, dto);
+  }
+
+  // OD-17: admin only, REOPENED papers only. dryRun reports without writing.
+  @Post('paper/:paperId/reprice')
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @Roles('ADMIN')
+  @HttpCode(200)
+  async repricePaper(
+    @Param('paperId', ParseIdPipe) paperId: number,
+    @Body() dto: RepriceOrdersDto,
+    @Req() req: Request & { user: { id: number } },
+  ) {
+    return this.orderRepriceService.reprice(paperId, dto, req.user);
   }
 
   @Delete('sheet/:sheetId/products/:productId')

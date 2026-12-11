@@ -4,7 +4,6 @@ import {
   Delete,
   Get,
   Param,
-  ParseIntPipe,
   Patch,
   Post,
   UseGuards,
@@ -13,7 +12,7 @@ import {
 import { JwtAuthGuard } from '../../../transactions/auth/auth.guard.js';
 import { RolesGuard } from '../../../transactions/auth/roles.guard.js';
 import { Roles } from '../../../transactions/auth/roles.decorator.js';
-
+import { ParseIdPipe } from '../../../../common/pipes/parse-id.pipe.js';
 import { CreateTransferRuleDto } from './dto/create-transfer-rule.dto.js';
 import { UpdateTransferRuleDto } from './dto/update-transfer-rule.dto.js';
 import { TransferRulesService } from './transfer-rules.service.js';
@@ -35,7 +34,7 @@ export class TransferRulesController {
   }
 
   @Get(':id')
-  findById(@Param('id', ParseIntPipe) id: number) {
+  findById(@Param('id', ParseIdPipe) id: number) {
     return this.transferRulesService.findById(id);
   }
 
@@ -46,14 +45,14 @@ export class TransferRulesController {
 
   @Patch(':id')
   update(
-    @Param('id', ParseIntPipe) id: number,
+    @Param('id', ParseIdPipe) id: number,
     @Body() dto: UpdateTransferRuleDto,
   ) {
     return this.transferRulesService.update(id, dto);
   }
 
   @Delete(':id')
-  delete(@Param('id', ParseIntPipe) id: number) {
+  delete(@Param('id', ParseIdPipe) id: number) {
     return this.transferRulesService.delete(id);
   }
 }

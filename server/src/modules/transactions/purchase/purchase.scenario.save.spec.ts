@@ -620,7 +620,7 @@ describe('Purchase save', () => {
       'PU-105 entry whose category does not match the allocation key (spec: observed, undecided [U])',
     );
 
-    it('PU-106 saved entry with an empty tray type, saved again → resolved once from current rules and stored', async () => {
+    it('PU-106 a saved entry with an empty tray type keeps it empty on the next save (PD-33: the stored type is frozen, an empty one included)', async () => {
       const s = await purchaseScene(ctx, { products: [{ tray: true }] });
       await saveOk(s, [await E(s, 4)], null);
       await ctx.db.purchase_entry.updateMany({
@@ -628,6 +628,26 @@ describe('Purchase save', () => {
         data: { tray_type_id: null },
       });
       await saveOk(s, [await E(s, 6)]);
+      expect((await puEntries(ctx, s.paperId))[0].tray_type_id).toBeNull();
+    });
+
+    it('PU-106b only the admin tray re-evaluation re-resolves an empty tray type from the current rules (PD-34)', async () => {
+      const s = await purchaseScene(ctx, { products: [{ tray: true }] });
+      await saveOk(s, [await E(s, 4)], null);
+      await ctx.db.purchase_entry.updateMany({
+        where: { vehicle_id: s.v1.id },
+        data: { tray_type_id: null },
+      });
+      const r = await api.save(
+        s.paperId,
+        [await E(s, 6)],
+        await puToken(ctx, s.paperId),
+        {
+          token: ctx.tokens.admin,
+          extra: { reevaluateTrays: true, reason: 'tray fix' },
+        },
+      );
+      expect(r.status, body(r)).toBe(200);
       expect((await puEntries(ctx, s.paperId))[0].tray_type_id).toBe(
         ctx.world.brandTray.trayTypeId,
       );

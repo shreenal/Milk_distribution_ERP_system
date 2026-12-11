@@ -4,6 +4,9 @@ import {
   DeliverySession,
   OrderPaperStatus,
 } from '../../../generated/prisma/client.js';
+import { PAPER_STATUS_DESCRIPTOR } from './constants/workflow-status.constants.js';
+import { canTransition } from './guards/workflow-status.guard.js';
+import type { PaperEditableModule } from './types/workflow.types.js';
 
 @Injectable()
 export class WorkflowStateService {
@@ -11,25 +14,25 @@ export class WorkflowStateService {
     currentStatus: OrderPaperStatus,
     targetStatus: OrderPaperStatus,
   ): void {
-    const transitions: Record<OrderPaperStatus, OrderPaperStatus[]> = {
-      [OrderPaperStatus.DRAFT]: [OrderPaperStatus.NIGHT_SUBMITTED],
+    // const transitions: Record<OrderPaperStatus, OrderPaperStatus[]> = {
+    //   [OrderPaperStatus.DRAFT]: [OrderPaperStatus.NIGHT_SUBMITTED],
 
-      [OrderPaperStatus.NIGHT_SUBMITTED]: [OrderPaperStatus.MORNING_SUBMITTED],
+    //   [OrderPaperStatus.NIGHT_SUBMITTED]: [OrderPaperStatus.MORNING_SUBMITTED],
 
-      // PA-18: an admin can step a morning-submitted paper back to night-submitted.
-      [OrderPaperStatus.MORNING_SUBMITTED]: [
-        OrderPaperStatus.FINALIZED,
-        OrderPaperStatus.NIGHT_SUBMITTED,
-      ],
+    //   // PA-18: an admin can step a morning-submitted paper back to night-submitted.
+    //   [OrderPaperStatus.MORNING_SUBMITTED]: [
+    //     OrderPaperStatus.FINALIZED,
+    //     OrderPaperStatus.NIGHT_SUBMITTED,
+    //   ],
 
-      [OrderPaperStatus.FINALIZED]: [OrderPaperStatus.REOPENED],
+    //   [OrderPaperStatus.FINALIZED]: [OrderPaperStatus.REOPENED],
 
-      [OrderPaperStatus.REOPENED]: [OrderPaperStatus.FINALIZED],
-    };
+    //   [OrderPaperStatus.REOPENED]: [OrderPaperStatus.FINALIZED],
+    // };
 
-    const allowed = transitions[currentStatus];
+    // const allowed = transitions[currentStatus];
 
-    if (!allowed?.includes(targetStatus)) {
+    if (!canTransition(currentStatus, targetStatus)) {
       throw new BadRequestException(
         `Cannot transition from ${currentStatus} to ${targetStatus}`,
       );
@@ -52,106 +55,92 @@ export class WorkflowStateService {
    * reopening or recalculating the historical Vehicle Allocation plan.
    */
   canEditNightEntries(status: OrderPaperStatus): boolean {
-    return status === OrderPaperStatus.DRAFT;
+    return this.canEditModule(status, 'NIGHT_ENTRIES');
   }
 
   canEditMorningEntries(status: OrderPaperStatus): boolean {
-    return this.canEditCompletionModule(status);
+    return this.canEditModule(status, 'NIGHT_ENTRIES');
   }
 
   canEditNightCollections(status: OrderPaperStatus): boolean {
-    return (
-      status === OrderPaperStatus.DRAFT ||
-      status === OrderPaperStatus.NIGHT_SUBMITTED ||
-      status === OrderPaperStatus.REOPENED
-    );
+    return this.canEditModule(status, 'NIGHT_COLLECTIONS');
   }
 
   canEditMorningCollections(status: OrderPaperStatus): boolean {
-    return (
-      status === OrderPaperStatus.NIGHT_SUBMITTED ||
-      status === OrderPaperStatus.REOPENED
-    );
+    return this.canEditModule(status, 'MORNING_COLLECTIONS');
   }
 
   canEditClientTrays(status: OrderPaperStatus): boolean {
-    return this.canEditCompletionModule(status);
+    return this.canEditModule(status, 'CLIENT_TRAYS');
   }
 
   canEditEmployeeCollections(status: OrderPaperStatus): boolean {
-    return this.canEditCompletionModule(status);
+    return this.canEditModule(status, 'EMPLOYEE_COLLECTIONS');
   }
 
   canAdminEditCollections(status: OrderPaperStatus): boolean {
-    return (
-      status === OrderPaperStatus.MORNING_SUBMITTED ||
-      status === OrderPaperStatus.REOPENED
-    );
+    return this.canEditModule(status, 'ADMIN_COLLECTIONS');
   }
 
   canEditVehicleAllocations(
     status: OrderPaperStatus,
     session: DeliverySession,
   ): boolean {
-    return this.canEditExecutionModule(status, session);
+    return PAPER_STATUS_DESCRIPTOR[status].editableExecutionSessions.includes(
+      session,
+    );
   }
 
   canEditPurchases(status: OrderPaperStatus): boolean {
-    return this.canEditCompletionModule(status);
+    return this.canEditModule(status, 'PURCHASES');
   }
 
   canEditRouteExpenses(status: OrderPaperStatus): boolean {
-    return (
-      status === OrderPaperStatus.NIGHT_SUBMITTED ||
-      status === OrderPaperStatus.REOPENED
-    );
+    return this.canEditModule(status, 'ROUTE_EXPENSES');
   }
 
   canEditRouteDenominations(status: OrderPaperStatus): boolean {
-    return (
-      status === OrderPaperStatus.NIGHT_SUBMITTED ||
-      status === OrderPaperStatus.REOPENED
-    );
+    return this.canEditModule(status, 'ROUTE_DENOMINATIONS');
   }
 
   canEditDirectCollections(status: OrderPaperStatus): boolean {
-    return status === OrderPaperStatus.NIGHT_SUBMITTED;
+    return this.canEditModule(status, 'DIRECT_COLLECTIONS');
   }
 
   canEditBankDeposits(status: OrderPaperStatus): boolean {
-    return status === OrderPaperStatus.NIGHT_SUBMITTED;
+    return this.canEditModule(status, 'BANK_DEPOSITS');
   }
 
   canEditDairyTrays(status: OrderPaperStatus): boolean {
-    return this.canEditCompletionModule(status);
+    return this.canEditModule(status, 'DAIRY_TRAYS');
   }
 
   canEditDistributorTransfers(status: OrderPaperStatus): boolean {
-    return status === OrderPaperStatus.REOPENED;
+    return this.canEditModule(status, 'DISTRIBUTOR_TRANSFERS');
   }
 
-  private isActiveExecutionSession(
-    status: OrderPaperStatus,
-    session: DeliverySession,
-  ): boolean {
-    switch (status) {
-      case OrderPaperStatus.DRAFT:
-        // VA-2.1: NIGHT and MORNING are planned independently while DRAFT.
-        return true;
+  // private isActiveExecutionSession(
+  //   status: OrderPaperStatus,
+  //   session: DeliverySession,
+  // ): boolean {
+  //   switch (status) {
+  //     case OrderPaperStatus.DRAFT:
+  //       // VA-2.1: NIGHT and MORNING are planned independently while DRAFT.
+  //       return true;
 
-      case OrderPaperStatus.NIGHT_SUBMITTED:
-        return session === DeliverySession.MORNING;
+  //     case OrderPaperStatus.NIGHT_SUBMITTED:
+  //       return session === DeliverySession.MORNING;
 
-      default:
-        return false;
-    }
-  }
+  //     default:
+  //       return false;
+  //   }
+  // }
 
   shouldValidateVehicleAllocations(
     status: OrderPaperStatus,
     session: DeliverySession,
   ): boolean {
-    return this.canEditExecutionModule(status, session);
+    return this.canEditVehicleAllocations(status, session);
   }
 
   shouldValidatePurchases(status: OrderPaperStatus): boolean {
@@ -175,43 +164,37 @@ export class WorkflowStateService {
   }
 
   canFinalize(status: OrderPaperStatus): boolean {
-    return (
-      status === OrderPaperStatus.MORNING_SUBMITTED ||
-      status === OrderPaperStatus.REOPENED
-    );
+    return PAPER_STATUS_DESCRIPTOR[status].actions.canFinalize;
   }
 
-  private canEditExecutionModule(
-    status: OrderPaperStatus,
-    session: DeliverySession,
-  ): boolean {
-    if (status === OrderPaperStatus.REOPENED) {
-      return false;
-    }
+  // private canEditExecutionModule(
+  //   status: OrderPaperStatus,
+  //   session: DeliverySession,
+  // ): boolean {
+  //   if (status === OrderPaperStatus.REOPENED) {
+  //     return false;
+  //   }
 
-    return this.isActiveExecutionSession(status, session);
-  }
+  //   return this.isActiveExecutionSession(status, session);
+  // }
 
-  private canEditCompletionModule(status: OrderPaperStatus): boolean {
-    return (
-      status === OrderPaperStatus.NIGHT_SUBMITTED ||
-      status === OrderPaperStatus.REOPENED
-    );
-  }
+  // private canEditCompletionModule(status: OrderPaperStatus): boolean {
+  //   return (
+  //     status === OrderPaperStatus.NIGHT_SUBMITTED ||
+  //     status === OrderPaperStatus.REOPENED
+  //   );
+  // }
 
   getActiveExecutionSession(status: OrderPaperStatus): DeliverySession {
-    switch (status) {
-      case OrderPaperStatus.DRAFT:
-        return DeliverySession.NIGHT;
+    const session = PAPER_STATUS_DESCRIPTOR[status].activeExecutionSession;
 
-      case OrderPaperStatus.NIGHT_SUBMITTED:
-        return DeliverySession.MORNING;
-
-      default:
-        throw new BadRequestException(
-          `No active execution session for status ${status}`,
-        );
+    if (session === null) {
+      throw new BadRequestException(
+        `No active execution session for status ${status}`,
+      );
     }
+
+    return session;
   }
 
   resolveUseOrderedQuantity(
@@ -222,5 +205,12 @@ export class WorkflowStateService {
       status === OrderPaperStatus.DRAFT ||
       (status === OrderPaperStatus.NIGHT_SUBMITTED && !morningEntrySaved)
     );
+  }
+
+  private canEditModule(
+    status: OrderPaperStatus,
+    module: PaperEditableModule,
+  ): boolean {
+    return PAPER_STATUS_DESCRIPTOR[status].editable.includes(module);
   }
 }

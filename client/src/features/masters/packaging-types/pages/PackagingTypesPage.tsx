@@ -1,12 +1,8 @@
-import { useMemo, useState } from "react";
-
+import { useState, useMemo } from "react";
 import { PackagingTypesTable } from "../components/PackagingTypesTable";
 import { PackagingTypeModal } from "../components/PackagingTypeModal";
-import { Plus } from "lucide-react";
-
-import { Button } from "@/shared/components/ui/button";
-import { MasterPageHeader } from "../../shared/components/MasterPageHeader";
 import { MasterSearch } from "../../shared/components/MasterSearch";
+
 import { usePackagingTypes } from "../queries/usePackagingTypes";
 
 import { useCreatePackagingType } from "../mutations/useCreatePackagingType";
@@ -14,96 +10,105 @@ import { useUpdatePackagingType } from "../mutations/useUpdatePackagingType";
 import { useDeletePackagingType } from "../mutations/useDeletePackagingType";
 
 import type {
+  PackagingType,
   CreatePackagingTypeRequest,
-  UpdatePackagingTypeRequest,
 } from "../types/packaging-types.types";
+import {
+  MasterAddButton,
+  MasterConfirmDialog,
+  MasterPageHeader,
+  MasterPageState,
+} from "../../shared/components";
 
 export default function PackagingTypesPage() {
   const [search, setSearch] = useState("");
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingPackagingTypeId, setEditingPackagingTypeId] =
-    useState<number | null>(null);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [itemToDelete, setItemToDelete] = useState<PackagingType | null>(null);
 
-  const {
-    data: packagingTypes = [],
-    isLoading,
-    isError,
-  } = usePackagingTypes();
+  const { data, isLoading, isError, isFetching, error, refetch } =
+    usePackagingTypes();
 
-  const createPackagingType = useCreatePackagingType();
-  const updatePackagingType = useUpdatePackagingType();
-  const deletePackagingType = useDeletePackagingType();
+  const createItem = useCreatePackagingType();
+  const updateItem = useUpdatePackagingType();
+  const deleteItem = useDeletePackagingType();
 
-  const editingPackagingType =
-    packagingTypes.find(
-      (packagingType) =>
-        packagingType.id === editingPackagingTypeId,
-    ) ?? null;
+  const items = data ?? [];
 
-  const filteredPackagingTypes = useMemo(() => {
+  const editingItem = items.find((item) => item.id === editingId) ?? null;
+
+  // If the record being edited disappears (e.g. deleted elsewhere), close the
+  // dialog instead of silently switching it to "Add" mode.
+  const isModalVisible =
+    isModalOpen && (editingId === null || editingItem !== null);
+
+  const isSubmitting = createItem.isPending || updateItem.isPending;
+
+  const filteredItems = useMemo(() => {
     const term = search.trim().toLowerCase();
 
     if (!term) {
-      return packagingTypes;
+      return items;
     }
 
-    return packagingTypes.filter((packagingType) =>
-      packagingType.name.toLowerCase().includes(term),
-    );
-  }, [packagingTypes, search]);
+    return items.filter((item) => item.name.toLowerCase().includes(term));
+  }, [items, search]);
 
   const handleAdd = () => {
-    setEditingPackagingTypeId(null);
+    setEditingId(null);
     setIsModalOpen(true);
   };
 
   const handleEdit = (id: number) => {
-    setEditingPackagingTypeId(id);
+    setEditingId(id);
     setIsModalOpen(true);
   };
 
+  const closeModal = () => {
+    setIsModalOpen(false);
+    setEditingId(null);
+  };
+
   const handleCloseModal = () => {
-    if (
-      createPackagingType.isPending ||
-      updatePackagingType.isPending
-    ) {
+    if (isSubmitting) {
       return;
     }
 
-    setIsModalOpen(false);
-    setEditingPackagingTypeId(null);
+    closeModal();
   };
 
-  const handleSubmit = async (
-    data:
-      | CreatePackagingTypeRequest
-      | UpdatePackagingTypeRequest,
-  ) => {
-    if (editingPackagingTypeId === null) {
-      await createPackagingType.mutateAsync(
-        data as CreatePackagingTypeRequest,
-      );
-    } else {
-      await updatePackagingType.mutateAsync({
-        id: editingPackagingTypeId,
-        data: data as UpdatePackagingTypeRequest,
-      });
-    }
-
-    setIsModalOpen(false);
-    setEditingPackagingTypeId(null);
-  };
-
-  const handleDelete = async (id: number) => {
-    if (
-      !confirm(
-        "Are you sure you want to delete this packaging type?",
-      )
-    ) {
+  const handleSubmit = async (data: CreatePackagingTypeRequest) => {
+    try {
+      if (editingId === null) {
+        await createItem.mutateAsync(data);
+      } else {
+        await updateItem.mutateAsync({ id: editingId, data });
+      }
+    } catch {
+      // The mutation hook already showed the error; keep the modal open so
+      // the user's input is not lost.
       return;
     }
 
-    await deletePackagingType.mutateAsync(id);
+    closeModal();
+  };
+
+  const handleDelete = (id: number) => {
+    setItemToDelete(items.find((item) => item.id === id) ?? null);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!itemToDelete) {
+      return;
+    }
+
+    try {
+      await deleteItem.mutateAsync(itemToDelete.id);
+    } catch {
+      // Error toast is shown by the mutation hook.
+    } finally {
+      setItemToDelete(null);
+    }
   };
 
   return (
@@ -111,11 +116,14 @@ export default function PackagingTypesPage() {
       <MasterPageHeader
         title="Packaging Types"
         description="Manage packaging type master records."
+        // action={
+        //   <Button onClick={handleAdd}>
+        //     <Plus className="mr-2 size-4" />
+        //     Add Packaging Type
+        //   </Button>
+        // }
         action={
-          <Button onClick={handleAdd}>
-            <Plus className="mr-2 size-4" />
-            Add Packaging Type
-          </Button>
+          <MasterAddButton label="Add Packaging Type" onClick={handleAdd} />
         }
       />
 
@@ -125,31 +133,57 @@ export default function PackagingTypesPage() {
         placeholder="Search packaging types..."
       />
 
-      {isLoading ? (
+      {/* {isLoading ? (
         <div className="p-6 text-center text-muted-foreground">
           Loading packaging types...
         </div>
-      ) : isError ? (
-        <div className="p-6 text-center text-destructive">
-          Failed to load packaging types.
+      ) : isError && !data ? (
+        <div className="space-y-3 p-6 text-center">
+          <p className="text-destructive">
+            {getApiErrorMessage(error, "Failed to load packaging types.")}
+          </p>
+
+          <Button
+            variant="outline"
+            onClick={() => refetch()}
+            disabled={isFetching}
+          >
+            Retry
+          </Button>
         </div>
-      ) : (
+      ) : ( */}
+      <MasterPageState
+        isLoading={isLoading}
+        isError={isError && !data}
+        error={error}
+        loadingMessage="Loading packaging types..."
+        errorMessage="Failed to load packaging types."
+        onRetry={() => refetch()}
+        isRetrying={isFetching}
+      >
         <PackagingTypesTable
-          packagingTypes={filteredPackagingTypes}
+          packagingTypes={filteredItems}
           onEdit={handleEdit}
           onDelete={handleDelete}
+          isDeleting={deleteItem.isPending}
         />
-      )}
+      </MasterPageState>
 
       <PackagingTypeModal
-        open={isModalOpen}
+        open={isModalVisible}
+        packagingType={editingItem}
+        isSubmitting={isSubmitting}
         onClose={handleCloseModal}
-        packagingType={editingPackagingType}
-        isSubmitting={
-          createPackagingType.isPending ||
-          updatePackagingType.isPending
-        }
         onSubmit={handleSubmit}
+      />
+
+      <MasterConfirmDialog
+        open={itemToDelete !== null}
+        title="Delete packaging type"
+        description={`Delete "${itemToDelete?.name ?? ""}"? This cannot be undone. A packaging type used by products or tray rules cannot be deleted.`}
+        isPending={deleteItem.isPending}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setItemToDelete(null)}
       />
     </div>
   );

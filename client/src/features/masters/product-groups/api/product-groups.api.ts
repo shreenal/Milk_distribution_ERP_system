@@ -17,26 +17,18 @@ export const productGroupsApi = {
   },
 
   async getById(id: number) {
-    const response = await http.get<ProductGroup>(
-      `/api/product-groups/${id}`,
-    );
+    const response = await http.get<ProductGroup>(`/api/product-groups/${id}`);
 
     return response.data;
   },
 
   async create(data: CreateProductGroupRequest) {
-    const response = await http.post<ProductGroup>(
-      "/api/product-groups",
-      data,
-    );
+    const response = await http.post<ProductGroup>("/api/product-groups", data);
 
     return response.data;
   },
 
-  async update(
-    id: number,
-    data: UpdateProductGroupRequest,
-  ) {
+  async update(id: number, data: UpdateProductGroupRequest) {
     const response = await http.patch<ProductGroup>(
       `/api/product-groups/${id}`,
       data,

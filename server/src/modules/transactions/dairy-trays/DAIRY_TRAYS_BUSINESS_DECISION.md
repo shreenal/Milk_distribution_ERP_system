@@ -12,26 +12,26 @@ Decision IDs (`DT-n`) are stable. Cite them in code comments, PRs and reviews. S
 
 ## 0. Glossary
 
-| Term | Meaning |
-|---|---|
-| Order paper | One per business day. |
-| Dairy tray paper | `dairy_tray_paper`: one header per order paper. Its `updated_at` is the concurrency token (DT-9.1). |
-| Session | `NIGHT` or `MORNING`. Each is an independent ledger (DT-6.2). |
-| Tray | A returnable crate the dairy expects back from our vehicles. One order unit (crate) is one tray. |
-| Tray type | Brand + colour (`master_tray_type`). |
-| Ledger line | One stored row in `dairy_tray_transaction` for one paper + vehicle + session + tray type. |
-| Ledger key | Vehicle + session + tray type (DT-6.1). |
-| Opening | Latest earlier stored closing for the same key, across gaps (DT-6.3). |
-| Taken | Trays that came in on this paper. Calculated from purchase quantities. Nobody types it. |
-| Returned | Trays handed back to the dairy. The only value an employee enters. |
-| Closing | Opening + Taken - Returned. |
-| Available balance | Opening + Taken. The most that can be returned (DT-5.5). |
-| Carry-forward line | A ledger line that exists only because of a non-zero opening balance (no purchases on that paper). |
-| Frozen tray type | Tray type stored on a purchase entry when it was saved (PD-33). |
-| Concurrency token | `dairy_tray_paper.updated_at`, exposed as `dairyTraysUpdatedAt`, sent back as `expectedUpdatedAt`. |
-| Cascade | Background job that refreshes opening and closing of later papers. |
+| Term               | Meaning                                                                                                                    |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| Order paper        | One per business day.                                                                                                      |
+| Dairy tray paper   | `dairy_tray_paper`: one header per order paper. Its `updated_at` is the concurrency token (DT-9.1).                        |
+| Session            | `NIGHT` or `MORNING`. Each is an independent ledger (DT-6.2).                                                              |
+| Tray               | A returnable crate the dairy expects back from our vehicles. One order unit (crate) is one tray.                           |
+| Tray type          | Brand + colour (`master_tray_type`).                                                                                       |
+| Ledger line        | One stored row in `dairy_tray_transaction` for one paper + vehicle + session + tray type.                                  |
+| Ledger key         | Vehicle + session + tray type (DT-6.1).                                                                                    |
+| Opening            | Latest earlier stored closing for the same key, across gaps (DT-6.3).                                                      |
+| Taken              | Trays that came in on this paper. Calculated from purchase quantities. Nobody types it.                                    |
+| Returned           | Trays handed back to the dairy. The only value an employee enters.                                                         |
+| Closing            | Opening + Taken - Returned.                                                                                                |
+| Available balance  | Opening + Taken. The most that can be returned (DT-5.5).                                                                   |
+| Carry-forward line | A ledger line that exists only because of a non-zero opening balance (no purchases on that paper).                         |
+| Frozen tray type   | Tray type stored on a purchase entry when it was saved (PD-33).                                                            |
+| Concurrency token  | `dairy_tray_paper.updated_at`, exposed as `dairyTraysUpdatedAt`, sent back as `expectedUpdatedAt`.                         |
+| Cascade            | Background job that refreshes opening and closing of later papers.                                                         |
 | Return discrepancy | A stored return higher than the line's available balance after a change (DT-6.5). Always refused, never capped or deleted. |
-| Reconciliation | The admin-only correction of returns for an inactive vehicle or tray type (DT-5.11). |
+| Reconciliation     | The admin-only correction of returns for an inactive vehicle or tray type (DT-5.11).                                       |
 
 ---
 
@@ -51,13 +51,13 @@ Decision IDs (`DT-n`) are stable. Cite them in code comments, PRs and reviews. S
 
 **DT-2.1 Status matrix (binding):**
 
-| Paper status | View grid | Save returns |
-|---|---|---|
-| DRAFT | Yes | No |
-| NIGHT_SUBMITTED | Yes | Yes |
-| MORNING_SUBMITTED | Yes | No |
-| FINALIZED | Yes | No |
-| REOPENED | Yes | Yes |
+| Paper status      | View grid | Save returns |
+| ----------------- | --------- | ------------ |
+| DRAFT             | Yes       | No           |
+| NIGHT_SUBMITTED   | Yes       | Yes          |
+| MORNING_SUBMITTED | Yes       | No           |
+| FINALIZED         | Yes       | No           |
+| REOPENED          | Yes       | Yes          |
 
 **DT-2.2** A save outside NIGHT_SUBMITTED or REOPENED returns HTTP 400 `Dairy tray tracking cannot be edited in the current workflow state`.
 
@@ -113,7 +113,7 @@ Body: `{ entries: [{ vehicleId, trayTypeId, deliverySession, returned }], expect
 
 **DT-5.2 Atomic.** The whole request is one serializable transaction. If anything fails, nothing is saved and the concurrency token is rolled back too. On a database serialization conflict the system makes at most 3 total attempts, then returns 409 `Your request conflicted with another update and could not be completed. Please retry.`
 
-**DT-5.3 Order of checks inside the transaction:** paper exists (404) -> status allows editing (400, DT-2.2) -> dairy tray header exists (400 `Dairy tray tracking has not been generated for this paper`) -> token (409, DT-9) -> every entry validated against the server's own calculated ledger (400) -> no stored return anywhere above its balance (409, DT-6.5) -> nothing would change in the stored ledger: success with the current token, nothing written (DT-5.13) -> advance token -> write -> on a REOPENED paper, forward conflict check (409) and cascade queued (DT-5.10).
+**DT-5.3 Order of checks inside the transaction:** paper exists (404) -> status allows editing (400, DT-2.2) -> dairy tray header exists (400 `Dairy tray tracking has not been generated for this paper`) -> token (409, DT-9) -> every entry validated against the server's own calculated ledger (400) -> no stored return anywhere above its balance (409, DT-6.5) -> nothing would change in the stored ledger: success with the current token, nothing written (DT-5.13) -> advance token -> write -> forward conflict check over later papers (409, DT-5.10) -> on a REOPENED paper, cascade queued (DT-5.10).
 
 **DT-5.4 The server's numbers are authoritative.** Opening, taken and balances are always recalculated on the server. The client sends only returns. Nothing the client sends can change opening or taken.
 
@@ -127,13 +127,13 @@ Body: `{ entries: [{ vehicleId, trayTypeId, deliverySession, returned }], expect
 
 **DT-5.9 Response** `{ success: true, changed, message: "Dairy tray returns saved successfully", dairyTraysUpdatedAt }`. `changed` is false when nothing in the stored ledger changed (DT-5.13); `dairyTraysUpdatedAt` is then the unchanged current token, otherwise the NEW token (DT-9.4). The HTTP status is 200 in both cases (Section 13).
 
-**DT-5.10 Save on a REOPENED paper checks later papers, then queues a cascade (binding).** Because a changed closing balance must reach later papers, a save on a REOPENED paper first checks every later paper in memory. If any of them would be left with returns above its balance, the whole save is refused with 409 (DT-6.5). Otherwise the save succeeds and a forward propagation for this paper is queued through the existing outbox (DT-10.2). A save on NIGHT_SUBMITTED does neither.
+**DT-5.10 A return save checks later papers in every editable status; on a REOPENED paper it also queues a cascade (binding, changed; owner approval pending).** A changed closing balance changes the opening balance of every later paper. After the ledger is written, a save on a NIGHT_SUBMITTED or REOPENED paper therefore checks every later paper in memory. If any of them would be left with returns above its balance, the whole save is refused with 409 (DT-6.5) and nothing is saved. Otherwise the save succeeds. Only on a REOPENED paper is a forward propagation for this paper then queued through the existing outbox (DT-10.2); on NIGHT_SUBMITTED later papers are refreshed when the paper is finalized (DT-10.4). Reason: a conflict created on a NIGHT_SUBMITTED paper used to surface only when an admin finalized it, as a FAILED propagation that blocks the next paper's finalize (PA-8.4), possibly days later. A save that changes nothing runs no check (DT-5.13).
 
 **DT-5.11 Reconciling inactive vehicles and tray types: `POST /dairy-trays/:paperId/reconcile-inactive` (ADMIN only, binding).** Same body and every rule as the normal save (token, status, balance rule, limit, cascade on a reopened paper), with one difference: only entries whose vehicle or tray type is inactive can be changed. An entry where both are active is rejected with 400 `Vehicle "X" (SESSION): <tray> is active. Use the normal save instead of reconciliation`.
 
 **DT-5.12 The 2,000 limit is on the row's total (binding).** A save sets the row's total return, it does not add to it, so the limit holds across saves. It is checked in the request (DT-4.1) on the normal and the admin route, and the service repeats the check as a safeguard. Through the API an over-limit value is rejected by the request validation: only the 400 status is binding, not the wording (as OD-5.3). The text `Vehicle "X" (SESSION): 2001 <tray> returned exceeds the limit of 2000 per row` is the service safeguard. A line with an outstanding balance above 2,000 is therefore cleared over several papers (decided: keep the cap). The 2,000 cap is the approved upper bound for dairy volumes, the same as Client Trays.
 
-**DT-5.13 A save that changes nothing leaves the token unchanged (binding, amended).** The token is compared first: a stale or null token is 409 even when the save would change nothing. If, after validation (DT-5.5, DT-6.5), the calculated ledger equals the stored ledger (no row added or removed, no opening, taken, returned or closing differs; a null stored return counts as 0), the save succeeds with `changed: false`, returns the current token, writes nothing and does not move the token. On a REOPENED paper it also runs no forward check and queues no cascade. Any other save advances the token once (same as Orders OD-12.8, Vehicle Allocation VA-5.15, Purchase PD-57). A stored ledger whose opening or taken is out of date counts as a change, so that save also refreshes it.
+**DT-5.13 A save that changes nothing leaves the token unchanged (binding, amended).** The token is compared first: a stale or null token is 409 even when the save would change nothing. If, after validation (DT-5.5, DT-6.5), the calculated ledger equals the stored ledger (no row added or removed, no opening, taken, returned or closing differs; a null stored return counts as 0), the save succeeds with `changed: false`, returns the current token, writes nothing and does not move the token. It also runs no forward check (in any status) and queues no cascade. Any other save advances the token once (same as Orders OD-12.8, Vehicle Allocation VA-5.15, Purchase PD-57). A stored ledger whose opening or taken is out of date counts as a change, so that save also refreshes it.
 
 ---
 
@@ -145,11 +145,12 @@ Body: `{ entries: [{ vehicleId, trayTypeId, deliverySession, returned }], expect
 
 **DT-6.3 Opening balance (binding).** For each key, the most recent EARLIER stored closing, even when the immediately previous paper has no row for it (a gap). Only non-zero closings carry. If the latest earlier closing is 0, or there is none, opening is 0. Outstanding balances therefore never disappear because a vehicle skipped a day.
 
-**DT-6.4 Taken is aggregated before rounding (binding, PD-28).** Purchase quantities are summed per vehicle + session + tray type and rounded once, half-up, to a whole number. Three purchases of 0.4 crates give 1 tray, not 0. One order unit is one tray. This rounding is for trays only; billing never uses it. The tray type of a purchase is its frozen tray type (PD-33). Without one, the most specific active tray rule wins (most filled-in fields, lowest rule id on a tie, DT-6.6). A purchase with no resolvable tray type produces no trays and no ledger line (approved policy).
+**DT-6.4 Taken is aggregated before rounding (binding, PD-28).** Purchase quantities are summed per vehicle + session + tray type and rounded once, half-up, to a whole number. Three purchases of 0.4 crates give 1 tray, not 0. One order unit is one tray. This rounding is for trays only; billing never uses it. The tray type of a purchase is its frozen tray type (PD-33): it is resolved from the rules when the purchase entry is created and never looked up again. Without a stored tray type no calculation consults the rules afterwards (OD-10.5; only the admin re-evaluation, PD-34, resolves one), so a purchase with no tray type produces no trays and no ledger line even when a matching rule exists (approved policy).
 
 **DT-6.5 A correction that would leave returns above the balance is blocked (binding).** Closing can never go negative, and a stored return is never capped or reduced to make it fit. If a purchase correction, a return save or a cascade would leave any stored return higher than that line's available balance, on this paper or on any later paper, the change is refused until the returns are corrected first.
-- A Purchase save: refused with 409, the purchase save is rolled back too (same transaction), and the response lists each vehicle, session, tray and the sale date: `2026-01-05, vehicle "Tempo-1" (NIGHT): 5 Brand Blue tray returned but only 3 outstanding`. On a REOPENED paper the check also covers every later paper.
-- A return save on a REOPENED paper: refused with 409 in the same way (DT-5.10).
+
+- A Purchase save: refused with 409, the purchase save is rolled back too (same transaction), and the response lists each vehicle, session, tray and the sale date: `2026-01-05, vehicle "Tempo-1" (NIGHT): 5 Brand Blue tray returned but only 3 outstanding`. The check also covers every later paper, in every editable status (DT-10.2).
+- A return save (NIGHT_SUBMITTED or REOPENED): refused with 409 in the same way (DT-5.10).
 - A background job that meets a conflict: the job fails and shows as FAILED, with the same list in `last_error` (capped as in DT-10.5), in the paper propagation status. Nothing is capped. After the returns are fixed the admin retries the failed job.
 - This applies to every Purchase write that changes entries, not only to saves: deletion through deletedEntryIds, purgeAll and admin reevaluateTrays are covered (DT-10.1).
 
@@ -190,6 +191,7 @@ Body: `{ entries: [{ vehicleId, trayTypeId, deliverySession, returned }], expect
 **DT-9.1 Header-level (binding).** The token is `dairy_tray_paper.updated_at`, one per order paper, exposed as `dairyTraysUpdatedAt` on the grid view and on every save response. It is NOT `order_sheet.client_trays_updated_at`, which belongs to Client Trays, so a Client Trays save never makes a dairy save stale, and the reverse.
 
 **DT-9.2 Mandatory (binding).** `expectedUpdatedAt` is required on every save and on reconciliation.
+
 - **Omitted -> always 400.** It is never treated as `null`.
 - **Explicit `null`** produces the normal 409, because the header always carries a token.
 - **A value** must be ISO-8601 and equal the current token, else 409. A malformed value is 400 `Invalid expectedUpdatedAt`.
@@ -209,9 +211,9 @@ Body: `{ entries: [{ vehicleId, trayTypeId, deliverySession, returned }], expect
 
 ## 10. Recalculation and Propagation
 
-**DT-10.1 Purchase-driven recalculation (binding, DEP-009).** After every Purchase save that changes entries, the paper's dairy tray ledger is recalculated in the same transaction (opening from earlier papers, taken from purchases, returns preserved exactly as stored). A failure, including a return conflict (DT-6.5), rolls back the Purchase save. If any stored row changed, the dairy tray token advances (DT-9.6).Which Purchase operations trigger it (binding, as implemented). Any Purchase write that changes at least one entry: a save with new or changed entries, deletion through deletedEntryIds, purgeAll, and admin reevaluateTrays (which moves taken trays between tray types). Each runs the recalculation in the same transaction. A resulting return conflict refuses the whole Purchase operation with 409 and rolls it back, including the deletion or purge. A no-op Purchase save does not trigger it. Admin rate recalculation (PD-23) never triggers it, because rates do not affect tray counts.
+**DT-10.1 Purchase-driven recalculation (binding, DEP-009).** After every Purchase save that changes entries, the paper's dairy tray ledger is recalculated in the same transaction (opening from earlier papers, taken from purchases, returns preserved exactly as stored). A failure, including a return conflict (DT-6.5) on this paper or, through the forward check of DT-10.2, on any later paper, rolls back the Purchase save. If any stored row changed, the dairy tray token advances (DT-9.6).Which Purchase operations trigger it (binding, as implemented). Any Purchase write that changes at least one entry: a save with new or changed entries, deletion through deletedEntryIds, purgeAll, and admin reevaluateTrays (which moves taken trays between tray types). Each runs the recalculation in the same transaction. A resulting return conflict refuses the whole Purchase operation with 409 and rolls it back, including the deletion or purge. A no-op Purchase save does not trigger it. Admin rate recalculation (PD-23) never triggers it, because rates do not affect tray counts.
 
-**DT-10.2 Reopened corrections propagate forward (binding).** A return save on a REOPENED paper queues a forward propagation in the same transaction (DT-5.10). A Purchase correction on a REOPENED paper runs the forward conflict check in the same transaction; its balances reach later papers when the paper is finalized again (DT-10.4). **Purchase corrections on a NIGHT_SUBMITTED paper (binding):** the current paper is recalculated immediately in the same transaction; later papers pick the change up when the paper is finalized (DT-10.4) or through the admin range recalculation (DT-11.1). This is the same as Client Trays.
+**DT-10.2 Reopened corrections propagate forward (binding).** A return save on a REOPENED paper queues a forward propagation in the same transaction (DT-5.10). A Purchase correction runs the forward conflict check in the same transaction in every editable status (changed; owner approval pending); its balances reach later papers when the paper is finalized (DT-10.4). **Purchase corrections on a NIGHT_SUBMITTED paper (binding, changed):** the current paper is recalculated immediately in the same transaction and the later papers are checked, so a correction that would leave a later paper's stored return above its balance is refused with 409. No cascade is queued; later papers pick the change up when the paper is finalized (DT-10.4) or through the admin range recalculation (DT-11.1). This is the same as Client Trays.
 
 **DT-10.3 What a cascade changes and never changes (binding).** Later papers receive only refreshed opening and closing balances. Their taken and returned values are never touched by someone else's correction. A non-zero carried balance with no row gets a carry-forward line with return 0, also across gaps. Only the start paper is fully recalculated.
 
@@ -221,14 +223,15 @@ Body: `{ entries: [{ vehicleId, trayTypeId, deliverySession, returned }], expect
 
 **DT-10.6 Eventual consistency.** Later papers are refreshed in the background. Until the job completes, a later paper's stored opening may be stale; the grid view calculates opening live, so what a user sees stays self-consistent.
 
-**DT-10.7 Master data is not changed while a paper is being worked on (operational, not enforced by code).** Tray rules, tray types and vehicles are not edited while a paper is in progress.
+**DT-10.7 Master data is not changed while a paper is being worked on (operational, not enforced by code).** Tray rules, tray types and vehicles are not edited while a paper is in progress.A tray type's brand and colour are locked in code once used, dairy ledger rows included (OD-10.15).
 
 **DT-10.8 One job type (binding).** Return-save cascades, finalization and the admin range recalculation all use the existing `DAIRY_TRAYS_FORWARD` outbox job. No other dairy tray job type exists.
 
 **DT-10.9 Post-deployment step (mandatory, operational).** Immediately after this version is deployed, an admin runs `POST /dairy-trays/recalculate` over the papers affected by the old rules (31 days per call), to rebuild openings across gaps and create carry-forward rows. Legacy rows with a negative closing or returns above the balance stay visible in the grid. Any save is refused with 409 until every offending return is corrected, all in the same request, and a recalculation job that meets one fails with the list in `last_error` (DT-6.5). A finalized paper needs an admin reopen first (DT-11.4).
 
-**DT-10.10 Cost of loading (binding, operational).** The opening-balance read loads every earlier ledger row of the dairy, a REOPENED return save or Purchase write walks every later paper inside its 10 s transaction (DT-5.10, DT-10.2), and a range recalculation queues one job per paper, each cascading through all later papers. Nothing changes now. Before go-live these are measured on the largest real history; if they approach the transaction limit, the remedy (an index or a bounded read for the opening balances, one job per range) is decided then as a new decision (as VA-13.2, PD-75).
+**DT-10.10 Cost of loading (binding, operational).** The opening-balance read loads every earlier ledger row of the dairy, every return save or Purchase write that changes entries walks every later paper inside its 10 s transaction (DT-5.10, DT-10.2), and a range recalculation queues one job per paper, each cascading through all later papers. Nothing changes now. Before go-live these are measured on the largest real history; if they approach the transaction limit, the remedy (an index or a bounded read for the opening balances, one job per range) is decided then as a new decision (as VA-13.2, PD-75).
 
+**DT-10.11 Opening lookup and forward check are set-based (binding, new, H-2).** Same change as CT-10.10: `DISTINCT ON` for the opening balances (the whole-dairy history), and one query for all later papers and their ledger rows in the forward dry run. Results unchanged. The serialization-failure monitoring and predicate-lock setting of CT-10.10 apply here too. The measurement required by DT-10.10 is still required before go-live.
 ---
 
 ## 11. Administrative Recalculation and Correction
@@ -248,6 +251,7 @@ Body: `{ entries: [{ vehicleId, trayTypeId, deliverySession, returned }], expect
 ## 12. Submission Gate (called by the paper's morning submit and re-finalize)
 
 **DT-12.1 The gate reports everything at once (binding).** It fails with 400 `{ message, details[] }` if any of these hold:
+
 1. the dairy tray header does not exist (`Dairy tray tracking has not been generated for this paper`);
 2. a line with taken > 0 has no stored row (`Missing dairy tray entry for vehicle "X" (SESSION), <tray>`);
 3. a stored return exceeds its available balance;
@@ -263,14 +267,14 @@ Body: `{ entries: [{ vehicleId, trayTypeId, deliverySession, returned }], expect
 
 ## 13. HTTP Status Conventions
 
-| Situation | Status |
-|---|---|
-| Successful save, reconciliation or range recalculation, including a save that changed nothing | 200 |
-| Format/validation errors, wrong paper status, missing header, over-return, return over the 2,000 limit, inactive entry changed on the normal save, active entry on reconciliation, duplicate entry, unknown row, empty entries, invalid date range, gate not ready | 400 |
-| Order paper not found | 404 |
-| Stale or missing-match token, serialization retry exhausted, transaction timeout (DT-9.7), return discrepancy (DT-6.5) | 409 |
-| Not authenticated / lacks role | 401 / 403 |
-| Throttled | 429 |
+| Situation                                                                                                                                                                                                                                                          | Status    |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------- |
+| Successful save, reconciliation or range recalculation, including a save that changed nothing                                                                                                                                                                      | 200       |
+| Format/validation errors, wrong paper status, missing header, over-return, return over the 2,000 limit, inactive entry changed on the normal save, active entry on reconciliation, duplicate entry, unknown row, empty entries, invalid date range, gate not ready | 400       |
+| Order paper not found                                                                                                                                                                                                                                              | 404       |
+| Stale or missing-match token, serialization retry exhausted, transaction timeout (DT-9.7), return discrepancy (DT-6.5)                                                                                                                                             | 409       |
+| Not authenticated / lacks role                                                                                                                                                                                                                                     | 401 / 403 |
+| Throttled                                                                                                                                                                                                                                                          | 429       |
 
 ---
 
@@ -294,145 +298,147 @@ Body: `{ entries: [{ vehicleId, trayTypeId, deliverySession, returned }], expect
 
 ### Resolved items
 
-| Former item | Decision | Where it is now |
-|---|---|---|
-| O-1 Token column and token movement | Dairy Trays uses its own `dairy_tray_paper.updated_at` (`dairyTraysUpdatedAt`), never Client Trays' column. The token moves only when dairy tray data really changes; a Purchase recalculation that changes rows advances it. | DT-9.1, DT-9.6, DT-10.1 |
-| O-2 Live versus stored carry-forward lines | Accepted. The grid is live; storing happens at the next save, recalculation or cascade. No code change. | DT-12.3 |
-| O-3 Combined versus session totals | The combined `totals` is dropped. Totals exist per session only. | DT-3.1, DT-3.7 |
-| O-4 NIGHT_SUBMITTED corrections do not cascade forward | Confirmed, same as Client Trays. | DT-10.2 |
-| O-5 Gate and pending propagation | Confirmed. The gate validates live values and does not wait for the queue. | DT-12.4 |
-| O-6 Job type reuse | Confirmed. `DAIRY_TRAYS_FORWARD` is the only dairy tray job type. | DT-10.8 |
-| O-7 `readOnly` row flag | Confirmed. Backend sets it; frontend must disable inputs. | DT-8.5 |
-| O-8 Zero purchase key versus stored row | Clarified. The purchase key is a calculation key; DT-7.1 decides storage. A matching note belongs under PD-28. | DT-7.5 |
-| O-9 Legacy data | Mandatory post-deployment admin recalculation; legacy discrepancies stay visible and block saves with 409 until corrected. | DT-10.9 |
-| O-10 2,000-tray cap | Confirmed for dairy volumes. | DT-4.1, DT-5.12 |
-| O-11 Unused legacy methods | Kept through the initial deployment, removed after a codebase audit. | DT-14.4 |
-| P-1 Header creation paths | Exhaustive list recorded; no read path creates it. |DT-3.3 |
-| P-2 Opening balance and paper status | Status-agnostic, as implemented. A finalized-only rule needs a new owner decision. |DT-6.3 |
-| P-3 Purchase operations that drive the recalculation | Saves, deletions, purge and tray re-evaluation; rate recalculation does not. |DT-6.5, DT-10.1 |
-| P-4 Retry of business failures | Not retried; transient errors are. Duplicate merging only while PENDING. |DT-10.5 |
-| P-5 Night submit | No Dairy Trays gate at night submit. |DT-12.5 |
-| P-6 Column order and null vehicle name | Brand then colour; name falls back to vehicle number in the response. |DT-3.4, DT-3.5 |
-| Q-1 Success status | 200 for save, reconciliation and range recalculation, as the sibling modules. | DT-5.9, Section 13 |
-| Q-2 Sibling rules | Recorded: token format, lost response, timeout 409, any employee any paper. | DT-1.4, DT-9.7 |
-| Q-3 Frontend reload and refetch | Keep edits on the timeout and return-discrepancy 409; reload on stale or exhausted-retry 409; no refetch on focus or reconnect. | DT-14.5 |
-| Q-4 Audit of admin overrides | None; recorded explicitly for reconcile and range recalculation. | DT-14.1 |
-| Q-5 Limit message | Only the 400 status is binding; the service text is a safeguard. | DT-5.12 |
-| Q-6 Save with no header | Refused as before; the frontend does not offer editing and explains why. | DT-3.3, DT-14.5 |
-| Q-7 No-op save | Leaves the token unchanged and reports `changed: false`. | DT-5.13, DT-5.9 |
-| Q-8 Unknown cell | Collected with the other problems in `details[]`. | DT-5.6 |
-| Q-9 Scale | Keep; measure on the largest real history before go-live. | DT-10.10 |
-| Q-10 2,000 cap | Kept. | DT-5.12 |
-| Q-11 Tray-rule specificity | Unchanged: the resolution is shared with Orders, Client Trays and Purchase. | DT-6.6 |
-| Q-12 Align with siblings | Not-found text `Order paper not found`; vehicle order as VA-3.6. | DT-3.2, DT-3.5 |
-| Q-13 Frontend messages | Rejected typed values get a message; saved values stay until the refetch ends. | DT-14.5 |
-| Q-14 Evidence | Orchestrator, outbox, relay and processor verified: finalize queues the forward job; business failures are not retried; `last_error` carries at most 25 details and 2,000 characters; merged requests return the existing row id. | DT-10.5, DT-11.1 |
+| Former item                                            | Decision                                                                                                                                                                                                                          | Where it is now         |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| O-1 Token column and token movement                    | Dairy Trays uses its own `dairy_tray_paper.updated_at` (`dairyTraysUpdatedAt`), never Client Trays' column. The token moves only when dairy tray data really changes; a Purchase recalculation that changes rows advances it.     | DT-9.1, DT-9.6, DT-10.1 |
+| O-2 Live versus stored carry-forward lines             | Accepted. The grid is live; storing happens at the next save, recalculation or cascade. No code change.                                                                                                                           | DT-12.3                 |
+| O-3 Combined versus session totals                     | The combined `totals` is dropped. Totals exist per session only.                                                                                                                                                                  | DT-3.1, DT-3.7          |
+| O-4 NIGHT_SUBMITTED corrections do not cascade forward | Changed: they still queue no cascade, but the forward conflict check now runs on them (same as Client Trays).                                                                                                                     | DT-5.10, DT-10.2        |
+| O-5 Gate and pending propagation                       | Confirmed. The gate validates live values and does not wait for the queue.                                                                                                                                                        | DT-12.4                 |
+| O-6 Job type reuse                                     | Confirmed. `DAIRY_TRAYS_FORWARD` is the only dairy tray job type.                                                                                                                                                                 | DT-10.8                 |
+| O-7 `readOnly` row flag                                | Confirmed. Backend sets it; frontend must disable inputs.                                                                                                                                                                         | DT-8.5                  |
+| O-8 Zero purchase key versus stored row                | Clarified. The purchase key is a calculation key; DT-7.1 decides storage. A matching note belongs under PD-28.                                                                                                                    | DT-7.5                  |
+| O-9 Legacy data                                        | Mandatory post-deployment admin recalculation; legacy discrepancies stay visible and block saves with 409 until corrected.                                                                                                        | DT-10.9                 |
+| O-10 2,000-tray cap                                    | Confirmed for dairy volumes.                                                                                                                                                                                                      | DT-4.1, DT-5.12         |
+| O-11 Unused legacy methods                             | Kept through the initial deployment, removed after a codebase audit.                                                                                                                                                              | DT-14.4                 |
+| P-1 Header creation paths                              | Exhaustive list recorded; no read path creates it.                                                                                                                                                                                | DT-3.3                  |
+| P-2 Opening balance and paper status                   | Status-agnostic, as implemented. A finalized-only rule needs a new owner decision.                                                                                                                                                | DT-6.3                  |
+| P-3 Purchase operations that drive the recalculation   | Saves, deletions, purge and tray re-evaluation; rate recalculation does not.                                                                                                                                                      | DT-6.5, DT-10.1         |
+| P-4 Retry of business failures                         | Not retried; transient errors are. Duplicate merging only while PENDING.                                                                                                                                                          | DT-10.5                 |
+| P-5 Night submit                                       | No Dairy Trays gate at night submit.                                                                                                                                                                                              | DT-12.5                 |
+| P-6 Column order and null vehicle name                 | Brand then colour; name falls back to vehicle number in the response.                                                                                                                                                             | DT-3.4, DT-3.5          |
+| Q-1 Success status                                     | 200 for save, reconciliation and range recalculation, as the sibling modules.                                                                                                                                                     | DT-5.9, Section 13      |
+| Q-2 Sibling rules                                      | Recorded: token format, lost response, timeout 409, any employee any paper.                                                                                                                                                       | DT-1.4, DT-9.7          |
+| Q-3 Frontend reload and refetch                        | Keep edits on the timeout and return-discrepancy 409; reload on stale or exhausted-retry 409; no refetch on focus or reconnect.                                                                                                   | DT-14.5                 |
+| Q-4 Audit of admin overrides                           | None; recorded explicitly for reconcile and range recalculation.                                                                                                                                                                  | DT-14.1                 |
+| Q-5 Limit message                                      | Only the 400 status is binding; the service text is a safeguard.                                                                                                                                                                  | DT-5.12                 |
+| Q-6 Save with no header                                | Refused as before; the frontend does not offer editing and explains why.                                                                                                                                                          | DT-3.3, DT-14.5         |
+| Q-7 No-op save                                         | Leaves the token unchanged and reports `changed: false`.                                                                                                                                                                          | DT-5.13, DT-5.9         |
+| Q-8 Unknown cell                                       | Collected with the other problems in `details[]`.                                                                                                                                                                                 | DT-5.6                  |
+| Q-9 Scale                                              | Keep; measure on the largest real history before go-live.                                                                                                                                                                         | DT-10.10                |
+| Q-10 2,000 cap                                         | Kept.                                                                                                                                                                                                                             | DT-5.12                 |
+| Q-11 Tray-rule specificity                             | Unchanged: the resolution is shared with Orders, Client Trays and Purchase.                                                                                                                                                       | DT-6.6                  |
+| Q-12 Align with siblings                               | Not-found text `Order paper not found`; vehicle order as VA-3.6.                                                                                                                                                                  | DT-3.2, DT-3.5          |
+| Q-13 Frontend messages                                 | Rejected typed values get a message; saved values stay until the refetch ends.                                                                                                                                                    | DT-14.5                 |
+| Q-14 Evidence                                          | Orchestrator, outbox, relay and processor verified: finalize queues the forward job; business failures are not retried; `last_error` carries at most 25 details and 2,000 characters; merged requests return the existing row id. | DT-10.5, DT-11.1        |
 
 ## 16. Traceability: approved decisions to DT IDs
 
-| Approved decision | Applied as |
-|---|---|
-| Returns cannot exceed available balance (400, detailed) | DT-5.5, DT-6.5 |
-| Balances carry across gaps; most recent earlier closing | DT-6.3 |
-| Vehicles with carried balances stay visible | DT-3.5, DT-8.1 |
-| Purchases without a tray rule produce no trays or row | DT-6.4 |
-| Submission and save gates enforce balance validity | DT-5.5, DT-12.1 |
-| GET is read-only | DT-3.3 |
-| Inactive tray types stay visible, read-only | DT-8.3, DT-5.7 |
-| Inactive vehicles stay visible, read-only for employees | DT-8.2, DT-5.7, DT-5.11 |
-| Obsolete rows cleaned only at zero opening/taken/return; positive returns protected | DT-7.1 to DT-7.3 |
-| Corrections leaving returns above balance refused with 409 | DT-6.5, DT-10.1 |
-| Saved rows must match valid ledger cells or carry-forward lines | DT-5.6, DT-8.4 |
-| Cascade creates carry-forward rows (returned 0) | DT-10.3 |
-| Last known balance recovered across gaps | DT-6.3 |
-| Eventual consistency with live grid | DT-10.6, DT-3.6 |
-| Recalculation gated by status and admin endpoints | DT-2.4, DT-11.1 |
-| Master data names looked up regardless of status | DT-7.4, DT-8.2 |
-| Token mandatory; GET returns it; save returns the new one | DT-9.1 to DT-9.6 |
-| Backend status matrix authoritative | DT-2.3 |
-| Returns on reopened papers queue a cascade | DT-5.10, DT-10.2 |
-| Outbox, chunks of 20, retries, failure tracking | DT-10.5 |
-| Finalization queues recalculation and forward propagation | DT-10.4 |
-| Atomic saves, header never created by GET | DT-3.3, DT-5.2 |
-| 2,000 cap on a row's total across saves | DT-4.1, DT-5.12 |
-| Untouched returns are 0; no completeness check | DT-4.6, DT-12.2 |
-| Empty entries rejected; 1 to 5,000 entries | DT-4.3 |
-| Aggregate then round once; 1 order unit = 1 tray | DT-6.4 |
-| Most specific rule wins; frozen assignments; active rules only | DT-6.6, DT-14.3 |
-| Balance problems reported together | DT-5.5 |
-| Unknown fields stripped | DT-4.5 |
-| No clearing to blank | DT-4.6 |
-| Sessions are independent ledgers | DT-6.2, DT-3.7 |
-| Invalid ids are 400 | DT-3.2, DT-4.2 |
-| Throttling 10 / 5 per minute | DT-1.3 |
-| Up to 3 serialization attempts | DT-5.2 |
-| No audit trail | DT-14.1 |
-| Over-returns rejected; admin reconciliation path | DT-5.5, DT-5.11 |
-| Consistent error messages and statuses | Section 13 |
+| Approved decision                                                                   | Applied as              |
+| ----------------------------------------------------------------------------------- | ----------------------- |
+| Returns cannot exceed available balance (400, detailed)                             | DT-5.5, DT-6.5          |
+| Balances carry across gaps; most recent earlier closing                             | DT-6.3                  |
+| Vehicles with carried balances stay visible                                         | DT-3.5, DT-8.1          |
+| Purchases without a tray rule produce no trays or row                               | DT-6.4                  |
+| Submission and save gates enforce balance validity                                  | DT-5.5, DT-12.1         |
+| GET is read-only                                                                    | DT-3.3                  |
+| Inactive tray types stay visible, read-only                                         | DT-8.3, DT-5.7          |
+| Inactive vehicles stay visible, read-only for employees                             | DT-8.2, DT-5.7, DT-5.11 |
+| Obsolete rows cleaned only at zero opening/taken/return; positive returns protected | DT-7.1 to DT-7.3        |
+| Corrections leaving returns above balance refused with 409                          | DT-6.5, DT-10.1         |
+| Saved rows must match valid ledger cells or carry-forward lines                     | DT-5.6, DT-8.4          |
+| Cascade creates carry-forward rows (returned 0)                                     | DT-10.3                 |
+| Last known balance recovered across gaps                                            | DT-6.3                  |
+| Eventual consistency with live grid                                                 | DT-10.6, DT-3.6         |
+| Recalculation gated by status and admin endpoints                                   | DT-2.4, DT-11.1         |
+| Master data names looked up regardless of status                                    | DT-7.4, DT-8.2          |
+| Token mandatory; GET returns it; save returns the new one                           | DT-9.1 to DT-9.6        |
+| Backend status matrix authoritative                                                 | DT-2.3                  |
+| Returns on reopened papers queue a cascade                                          | DT-5.10, DT-10.2        |
+| Outbox, chunks of 20, retries, failure tracking                                     | DT-10.5                 |
+| Finalization queues recalculation and forward propagation                           | DT-10.4                 |
+| Atomic saves, header never created by GET                                           | DT-3.3, DT-5.2          |
+| 2,000 cap on a row's total across saves                                             | DT-4.1, DT-5.12         |
+| Untouched returns are 0; no completeness check                                      | DT-4.6, DT-12.2         |
+| Empty entries rejected; 1 to 5,000 entries                                          | DT-4.3                  |
+| Aggregate then round once; 1 order unit = 1 tray                                    | DT-6.4                  |
+| Most specific rule wins; frozen assignments; active rules only                      | DT-6.6, DT-14.3         |
+| Balance problems reported together                                                  | DT-5.5                  |
+| Unknown fields stripped                                                             | DT-4.5                  |
+| No clearing to blank                                                                | DT-4.6                  |
+| Sessions are independent ledgers                                                    | DT-6.2, DT-3.7          |
+| Invalid ids are 400                                                                 | DT-3.2, DT-4.2          |
+| Throttling 10 / 5 per minute                                                        | DT-1.3                  |
+| Up to 3 serialization attempts                                                      | DT-5.2                  |
+| No audit trail                                                                      | DT-14.1                 |
+| Over-returns rejected; admin reconciliation path                                    | DT-5.5, DT-5.11         |
+| Consistent error messages and statuses                                              | Section 13              |
 
 ---
 
 ## 17. Consistency with Client Trays and where Dairy Trays differs
 
-| Topic | Client Trays | Dairy Trays |
-|---|---|---|
-| Balance rule, 2,000 cap, no negative closing | CT-5.5, CT-5.12 | Same (DT-5.5, DT-5.12) |
-| Opening across gaps, non-zero only | CT-6.3 | Same (DT-6.3) |
-| Rounding after aggregation | CT-6.4 | Same (DT-6.4) |
-| Row retention and protection of positive returns | CT-7.1 to CT-7.3 | Same (DT-7.1 to DT-7.3) |
-| Unknown fields stripped, empty entries rejected, 1 to 5,000 | CT-4.3, CT-4.5 | Same |
-| Mandatory token, new token returned | CT-9 | Same, but its own column (`dairy_tray_paper.updated_at`), independent of Client Trays |
-| Reopened save: forward check then cascade | CT-5.10 | Same (DT-5.10), via `DAIRY_TRAYS_FORWARD` |
-| Admin reconciliation and range recalculation | CT-5.11, CT-11.1 | Same (DT-5.11, DT-11.1) |
-| No return-completeness check | CT-12.2 | Same (DT-12.2) |
-| Ledger key | client + tray type + category | vehicle + tray type + session |
-| Scope of opening balance | per delivery group | one ledger for the whole dairy |
-| Unit of cascade | sheet, then group | paper |
-| Inactive entities | tray types only | tray types and vehicles |
-| Gate | every sheet needs a ledger line | purchase-backed lines need a row; balance validity checked |
-| Paper id format | digits only | digits only, 1 to 2147483647 |
+| Topic                                                       | Client Trays                    | Dairy Trays                                                                           |
+| ----------------------------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------- |
+| Balance rule, 2,000 cap, no negative closing                | CT-5.5, CT-5.12                 | Same (DT-5.5, DT-5.12)                                                                |
+| Opening across gaps, non-zero only                          | CT-6.3                          | Same (DT-6.3)                                                                         |
+| Rounding after aggregation                                  | CT-6.4                          | Same (DT-6.4)                                                                         |
+| Row retention and protection of positive returns            | CT-7.1 to CT-7.3                | Same (DT-7.1 to DT-7.3)                                                               |
+| Unknown fields stripped, empty entries rejected, 1 to 5,000 | CT-4.3, CT-4.5                  | Same                                                                                  |
+| Mandatory token, new token returned                         | CT-9                            | Same, but its own column (`dairy_tray_paper.updated_at`), independent of Client Trays |
+| Reopened save: forward check then cascade                   | CT-5.10                         | Same (DT-5.10), via `DAIRY_TRAYS_FORWARD`                                             |
+| Admin reconciliation and range recalculation                | CT-5.11, CT-11.1                | Same (DT-5.11, DT-11.1)                                                               |
+| No return-completeness check                                | CT-12.2                         | Same (DT-12.2)                                                                        |
+| Ledger key                                                  | client + tray type + category   | vehicle + tray type + session                                                         |
+| Scope of opening balance                                    | per delivery group              | one ledger for the whole dairy                                                        |
+| Unit of cascade                                             | sheet, then group               | paper                                                                                 |
+| Inactive entities                                           | tray types only                 | tray types and vehicles                                                               |
+| Gate                                                        | every sheet needs a ledger line | purchase-backed lines need a row; balance validity checked                            |
+| Paper id format                                             | digits only                     | digits only, 1 to 2147483647                                                          |
 
 ---
 
 ## 18. Change Log (this version)
 
-| ID | Type | Summary |
-|---|---|---|
-| DT-5.5 / 6.5 / 12.1 | Changed | Returns above the balance rejected (400); corrections leaving returns above balance refused (409); gate checks balance validity |
-| DT-6.3 / 10.3 | Changed | Opening carries across gaps; cascade creates carry-forward rows |
-| DT-3.5 / 8.1 to 8.3 | Changed | Carried balances, inactive vehicles and inactive tray types stay visible |
-| DT-3.3 | Changed | GET no longer creates the header |
-| DT-7.1 to 7.3 | Changed | Zero-activity rows cleaned safely; positive returns protected |
-| DT-9 | Changed | Token mandatory, returned by GET, advanced and returned by save |
-| DT-4.1 / 4.3 / 5.12 | Changed | Returned 0 to 2,000; entries 1 to 5,000; empty rejected |
-| DT-4.5 | Changed | Unknown fields stripped |
-| DT-5.5 | Changed | All balance problems reported together |
-| DT-5.10 / 10.2 | Changed | Reopened return saves check later papers and queue a cascade |
-| DT-5.11 / 11.1 | New | Admin reconciliation and range recalculation endpoints |
-| DT-2.4 | Changed | Purchase-driven recalculation gated by status |
-| DT-3.2 | Changed | Paper id validated 1 to 2147483647 |
-| DT-3.7 | Changed | Combined totals removed; per-session totals only |
-| DT-9.6 / 10.1 | Changed | Token advances whenever a recalculation or cascade changes stored rows |
-| DT-10.2 | Confirmed | NIGHT_SUBMITTED Purchase corrections recalculate the current paper only |
-| DT-10.8 / 10.9 | New | One job type; mandatory post-deployment admin recalculation |
-| DT-7.5 | New | Purchase key versus stored row clarification |
-| DT-8.5 | New | `readOnly` row contract |
-| DT-12.3 / 12.4 | Confirmed | Carry-forward lines live until stored; gate validates live values |
-| DT-14.4 | New | Unused legacy methods kept until audit |
-| DT-3.3 | Clarified |Exhaustive list of header creation paths |
-| DT-3.4 / 3.5 | Clarified / Changed | Column order recorded; vehicleName never null (falls back to vehicle number) |
-| DT-6.3 | Clarified | Opening balance ignores paper status |
-| DT-6.5 / 10.1 | Clarified |	Purchase deletes, purge and tray re-evaluation are subject to the same 409 guard; rate recalculation is not |
-| DT-10.5 | Clarified | Business failures skip retries; duplicate merging only while PENDING |
-| DT-12.5	| New | Gate runs only on morning submit and re-finalize of a REOPENED paper |
-| Section 15 | Changed | All open items resolved |
-| DT-5.9 / Section 13 | Changed | Save, reconcile and range recalculation answer 200; save response carries `changed` |
-| DT-5.13 / 9.6 | Changed | A save that changes nothing leaves the token unchanged, no forward check, no cascade |
-| DT-5.6 | Changed | An unknown cell is reported together with the other problems |
-| DT-5.12 | Clarified | Only the 400 status is binding for an over-limit value; cap kept |
-| DT-3.2 / 3.5 | Changed | Not-found text and vehicle order aligned with the sibling modules |
-| DT-3.3 / 14.5 | Clarified / New | No header means no editing in the UI; frontend reload and refetch rules |
-| DT-1.4 / 9.7 | New | Scoping, token format, lost response and timeout recorded as in the siblings |
-| DT-10.5 / 11.1 / 6.5 | Clarified | `last_error` is capped (25 details, 2,000 characters); merged requests return the existing outbox id |
-| DT-10.10 | New | Cost of loading to be measured before go-live |
-| DT-6.6 / 14.1 | Clarified | Shared tray-rule specificity unchanged; admin overrides are not audited |
+| ID                                       | Type                             | Summary                                                                                                                                                                                                                                                                                 |
+| ---------------------------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| DT-5.5 / 6.5 / 12.1                      | Changed                          | Returns above the balance rejected (400); corrections leaving returns above balance refused (409); gate checks balance validity                                                                                                                                                         |
+| DT-6.3 / 10.3                            | Changed                          | Opening carries across gaps; cascade creates carry-forward rows                                                                                                                                                                                                                         |
+| DT-3.5 / 8.1 to 8.3                      | Changed                          | Carried balances, inactive vehicles and inactive tray types stay visible                                                                                                                                                                                                                |
+| DT-3.3                                   | Changed                          | GET no longer creates the header                                                                                                                                                                                                                                                        |
+| DT-7.1 to 7.3                            | Changed                          | Zero-activity rows cleaned safely; positive returns protected                                                                                                                                                                                                                           |
+| DT-9                                     | Changed                          | Token mandatory, returned by GET, advanced and returned by save                                                                                                                                                                                                                         |
+| DT-4.1 / 4.3 / 5.12                      | Changed                          | Returned 0 to 2,000; entries 1 to 5,000; empty rejected                                                                                                                                                                                                                                 |
+| DT-4.5                                   | Changed                          | Unknown fields stripped                                                                                                                                                                                                                                                                 |
+| DT-5.5                                   | Changed                          | All balance problems reported together                                                                                                                                                                                                                                                  |
+| DT-5.10 / 10.2                           | Changed                          | Reopened return saves check later papers and queue a cascade                                                                                                                                                                                                                            |
+| DT-5.11 / 11.1                           | New                              | Admin reconciliation and range recalculation endpoints                                                                                                                                                                                                                                  |
+| DT-2.4                                   | Changed                          | Purchase-driven recalculation gated by status                                                                                                                                                                                                                                           |
+| DT-3.2                                   | Changed                          | Paper id validated 1 to 2147483647                                                                                                                                                                                                                                                      |
+| DT-3.7                                   | Changed                          | Combined totals removed; per-session totals only                                                                                                                                                                                                                                        |
+| DT-9.6 / 10.1                            | Changed                          | Token advances whenever a recalculation or cascade changes stored rows                                                                                                                                                                                                                  |
+| DT-10.2                                  | Confirmed                        | NIGHT_SUBMITTED Purchase corrections recalculate the current paper only                                                                                                                                                                                                                 |
+| DT-10.8 / 10.9                           | New                              | One job type; mandatory post-deployment admin recalculation                                                                                                                                                                                                                             |
+| DT-7.5                                   | New                              | Purchase key versus stored row clarification                                                                                                                                                                                                                                            |
+| DT-8.5                                   | New                              | `readOnly` row contract                                                                                                                                                                                                                                                                 |
+| DT-12.3 / 12.4                           | Confirmed                        | Carry-forward lines live until stored; gate validates live values                                                                                                                                                                                                                       |
+| DT-14.4                                  | New                              | Unused legacy methods kept until audit                                                                                                                                                                                                                                                  |
+| DT-3.3                                   | Clarified                        | Exhaustive list of header creation paths                                                                                                                                                                                                                                                |
+| DT-3.4 / 3.5                             | Clarified / Changed              | Column order recorded; vehicleName never null (falls back to vehicle number)                                                                                                                                                                                                            |
+| DT-6.3                                   | Clarified                        | Opening balance ignores paper status                                                                                                                                                                                                                                                    |
+| DT-6.5 / 10.1                            | Clarified                        | Purchase deletes, purge and tray re-evaluation are subject to the same 409 guard; rate recalculation is not                                                                                                                                                                             |
+| DT-10.5                                  | Clarified                        | Business failures skip retries; duplicate merging only while PENDING                                                                                                                                                                                                                    |
+| DT-12.5                                  | New                              | Gate runs only on morning submit and re-finalize of a REOPENED paper                                                                                                                                                                                                                    |
+| Section 15                               | Changed                          | All open items resolved                                                                                                                                                                                                                                                                 |
+| DT-5.9 / Section 13                      | Changed                          | Save, reconcile and range recalculation answer 200; save response carries `changed`                                                                                                                                                                                                     |
+| DT-5.13 / 9.6                            | Changed                          | A save that changes nothing leaves the token unchanged, no forward check, no cascade                                                                                                                                                                                                    |
+| DT-5.6                                   | Changed                          | An unknown cell is reported together with the other problems                                                                                                                                                                                                                            |
+| DT-5.12                                  | Clarified                        | Only the 400 status is binding for an over-limit value; cap kept                                                                                                                                                                                                                        |
+| DT-3.2 / 3.5                             | Changed                          | Not-found text and vehicle order aligned with the sibling modules                                                                                                                                                                                                                       |
+| DT-3.3 / 14.5                            | Clarified / New                  | No header means no editing in the UI; frontend reload and refetch rules                                                                                                                                                                                                                 |
+| DT-1.4 / 9.7                             | New                              | Scoping, token format, lost response and timeout recorded as in the siblings                                                                                                                                                                                                            |
+| DT-10.5 / 11.1 / 6.5                     | Clarified                        | `last_error` is capped (25 details, 2,000 characters); merged requests return the existing outbox id                                                                                                                                                                                    |
+| DT-10.10                                 | New                              | Cost of loading to be measured before go-live                                                                                                                                                                                                                                           |
+| DT-5.10 / 5.3 / 5.13 / 6.5 / 10.1 / 10.2 | Changed (owner approval pending) | The forward conflict check runs on every return save and every Purchase write that changes entries, in any editable status. The cascade is still queued only on a REOPENED paper. A conflict is now refused at the employee's click instead of failing at the admin's finalize (PA-8.4) |
+| DT-10.10                                 | Clarified                        | The check's cost now applies to NIGHT_SUBMITTED saves too                                                                                                                                                                                                                               |
+| DT-6.6 / 14.1                            | Clarified                        | Shared tray-rule specificity unchanged; admin overrides are not audited                                                                                                                                                                                                                 |

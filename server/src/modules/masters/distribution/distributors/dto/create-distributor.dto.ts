@@ -5,10 +5,10 @@ import {
   IsString,
   MaxLength,
 } from 'class-validator';
+import { TrimmedName } from '../../../../../common/dto/trimmed-name.decorator.js';
 
 export class CreateDistributorDto {
-  @IsString()
-  @MaxLength(100)
+  @TrimmedName(100)
   name!: string;
 
   @IsOptional()

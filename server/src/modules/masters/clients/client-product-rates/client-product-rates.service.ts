@@ -8,9 +8,17 @@ import {
 import { ClientsRepository } from '../clients/clients.repository.js';
 import { ProductLinksRepository } from '../../products/product-links/product-links.repository.js';
 
+import {
+  RateChangeGuardService,
+  type RateState,
+} from '../../../../common/services/rate-change-guard.service.js';
 import { ClientProductRatesRepository } from './client-product-rates.repository.js';
 import { CreateClientProductRateDto } from './dto/create-client-product-rate.dto.js';
 import { UpdateClientProductRateDto } from './dto/update-client-product-rate.dto.js';
+import { PrismaService } from '../../../../prisma/prisma.service.js';
+import { PrismaOrTransaction } from '../../../../types/transaction.types.js';
+import { runSerializableTransaction } from '../../../../common/transactions/transaction-runner.js';
+import { recordChange } from '../../../../common/audit/change-audit.js';
 
 @Injectable()
 export class ClientProductRatesService {
@@ -18,6 +26,8 @@ export class ClientProductRatesService {
     private readonly clientProductRatesRepository: ClientProductRatesRepository,
     private readonly clientsRepository: ClientsRepository,
     private readonly productLinksRepository: ProductLinksRepository,
+    private readonly rateChangeGuard: RateChangeGuardService,
+    private readonly prisma: PrismaService,
   ) {}
 
   findAll() {
@@ -28,9 +38,11 @@ export class ClientProductRatesService {
     return this.clientProductRatesRepository.findActive();
   }
 
-  async findById(id: number) {
-    const clientProductRate =
-      await this.clientProductRatesRepository.findById(id);
+  async findById(id: number, db?: PrismaOrTransaction) {
+    const clientProductRate = await this.clientProductRatesRepository.findById(
+      id,
+      db,
+    );
 
     if (!clientProductRate) {
       throw new NotFoundException('Client product rate not found');
@@ -39,7 +51,11 @@ export class ClientProductRatesService {
     return clientProductRate;
   }
 
-  async create(dto: CreateClientProductRateDto) {
+  async create(dto: CreateClientProductRateDto, actorId: number) {
+    if ((dto.effective_from as unknown) === null) {
+      throw new BadRequestException('Effective from date cannot be null');
+    }
+
     const client = await this.clientsRepository.findById(dto.client_id);
 
     if (!client) {
@@ -54,81 +70,148 @@ export class ClientProductRatesService {
       throw new NotFoundException('Product link not found');
     }
 
-    this.assertDateRange(
-      dto.effective_from ? new Date(dto.effective_from) : new Date(),
-      dto.effective_to ? new Date(dto.effective_to) : null,
-    );
-
-    if (dto.effective_from) {
-      const existingRate =
-        await this.clientProductRatesRepository.findDuplicate(
-          dto.client_id,
-          dto.product_link_id,
-          new Date(dto.effective_from),
-        );
-      if (existingRate)
-        throw new ConflictException('Client product rate already exists');
-    }
-
-    return this.clientProductRatesRepository.create(dto);
-  }
-
-  async update(id: number, dto: UpdateClientProductRateDto) {
-    const clientProductRate = await this.findById(id);
-
-    const clientId = dto.client_id ?? clientProductRate.client_id;
-
-    const productLinkId =
-      dto.product_link_id ?? clientProductRate.product_link_id;
-
     const effectiveFrom = dto.effective_from
       ? new Date(dto.effective_from)
-      : clientProductRate.effective_from;
+      : new Date();
+    const effectiveTo = dto.effective_to ? new Date(dto.effective_to) : null;
 
-    if (dto.client_id !== undefined) {
-      const client = await this.clientsRepository.findById(dto.client_id);
+    this.assertDateRange(effectiveFrom, effectiveTo);
 
-      if (!client) {
-        throw new NotFoundException('Client not found');
-      }
-    }
-
-    if (dto.product_link_id !== undefined) {
-      const productLink = await this.productLinksRepository.findById(
-        dto.product_link_id,
+    // OD-10.12: the guard, the duplicate check and the write are one transaction.
+    return runSerializableTransaction(this.prisma, async (tx) => {
+      // OD-10.8: never alter the pricing of a completed paper.
+      await this.rateChangeGuard.assertChangeAllowed(
+        null,
+        {
+          effective_from: effectiveFrom,
+          effective_to: effectiveTo,
+          is_active: dto.is_active ?? true,
+          value: String(dto.selling_rate),
+        },
+        0,
+        tx,
       );
 
-      if (!productLink) {
-        throw new NotFoundException('Product link not found');
+      if (dto.effective_from) {
+        const existingRate =
+          await this.clientProductRatesRepository.findDuplicate(
+            dto.client_id,
+            dto.product_link_id,
+            new Date(dto.effective_from),
+            tx,
+          );
+        if (existingRate)
+          throw new ConflictException('Client product rate already exists');
       }
-    }
 
-    this.assertDateRange(
-      effectiveFrom,
-      dto.effective_to !== undefined
-        ? dto.effective_to
-          ? new Date(dto.effective_to)
-          : null
-        : clientProductRate.effective_to,
-    );
-
-    const existingRate = await this.clientProductRatesRepository.findDuplicate(
-      clientId,
-      productLinkId,
-      effectiveFrom,
-    );
-
-    if (existingRate && existingRate.id !== id) {
-      throw new ConflictException('Client product rate already exists');
-    }
-
-    return this.clientProductRatesRepository.update(id, dto);
+      const created = await this.clientProductRatesRepository.create(dto, tx);
+      await recordChange(tx, {
+        entity: 'master_client_rate_product',
+        entityId: created.id,
+        action: 'CREATE',
+        userId: actorId,
+        details: { after: created },
+      });
+      return created;
+    });
   }
 
-  async delete(id: number) {
-    await this.findById(id);
+  async update(id: number, dto: UpdateClientProductRateDto, actorId: number) {
+    if ((dto.effective_from as unknown) === null) {
+      throw new BadRequestException('Effective from date cannot be null');
+    }
 
-    return this.clientProductRatesRepository.delete(id);
+    return runSerializableTransaction(this.prisma, async (tx) => {
+      const existing = await this.findById(id, tx);
+
+      const effectiveFrom = dto.effective_from
+        ? new Date(dto.effective_from)
+        : existing.effective_from;
+
+      const effectiveTo =
+        dto.effective_to !== undefined
+          ? dto.effective_to
+            ? new Date(dto.effective_to)
+            : null
+          : existing.effective_to;
+
+      this.assertDateRange(effectiveFrom, effectiveTo);
+
+      const duplicate = await this.clientProductRatesRepository.findDuplicate(
+        existing.client_id,
+        existing.product_link_id,
+        effectiveFrom,
+        tx,
+      );
+
+      if (duplicate && duplicate.id !== id) {
+        throw new ConflictException('Client product rate already exists');
+      }
+
+      // OD-10.8: never alter the pricing of a completed paper.
+      await this.rateChangeGuard.assertChangeAllowed(
+        this.stateOf(existing),
+        {
+          effective_from: effectiveFrom,
+          effective_to: effectiveTo,
+          is_active: dto.is_active ?? existing.is_active,
+          value: String(Number(dto.selling_rate ?? existing.selling_rate)),
+        },
+        0,
+        tx,
+      );
+
+      const updated = await this.clientProductRatesRepository.update(
+        id,
+        dto,
+        tx,
+      );
+      await recordChange(tx, {
+        entity: 'master_client_rate_product',
+        entityId: id,
+        action: 'UPDATE',
+        userId: actorId,
+        details: { before: existing, after: updated },
+      });
+      return updated;
+    });
+  }
+
+  async delete(id: number, actorId: number) {
+    return runSerializableTransaction(this.prisma, async (tx) => {
+      const existing = await this.findById(id, tx);
+
+      await this.rateChangeGuard.assertChangeAllowed(
+        this.stateOf(existing),
+        null,
+        0,
+        tx,
+      );
+
+      const deleted = await this.clientProductRatesRepository.delete(id, tx);
+      await recordChange(tx, {
+        entity: 'master_client_rate_product',
+        entityId: id,
+        action: 'DELETE',
+        userId: actorId,
+        details: { before: existing },
+      });
+      return deleted;
+    });
+  }
+
+  private stateOf(row: {
+    effective_from: Date;
+    effective_to: Date | null;
+    is_active: boolean;
+    selling_rate: unknown;
+  }): RateState {
+    return {
+      effective_from: row.effective_from,
+      effective_to: row.effective_to,
+      is_active: row.is_active,
+      value: String(Number(row.selling_rate)),
+    };
   }
 
   private assertDateRange(from: Date, to: Date | null) {

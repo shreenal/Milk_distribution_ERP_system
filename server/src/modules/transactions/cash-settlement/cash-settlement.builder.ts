@@ -41,7 +41,7 @@ export class CashSettlementBuilder {
 
         return {
           sheetId: sheet.id,
-          routeName: sheet.master_group.name,
+          routeName: sheet.group_name,
 
           routeCash,
           expenseTotal,
@@ -68,7 +68,7 @@ export class CashSettlementBuilder {
 
           sheetId: sheet.id,
 
-          routeName: sheet.master_group.name,
+          routeName: sheet.group_name,
 
           expenseTypeId: expense.expense_type_id,
 
@@ -96,7 +96,7 @@ export class CashSettlementBuilder {
       routeDenominations.push({
         sheetId: sheet.id,
 
-        routeName: sheet.master_group.name,
+        routeName: sheet.group_name,
 
         note2000: settlement.note_2000,
 

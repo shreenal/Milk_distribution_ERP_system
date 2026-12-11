@@ -1,6 +1,4 @@
-import { Edit, Settings2, Trash2 } from "lucide-react";
-
-import { Badge } from "@/shared/components/ui/badge";
+import { Settings2 } from "lucide-react";
 import { Button } from "@/shared/components/ui/button";
 
 import {
@@ -8,6 +6,7 @@ import {
   MasterTableRow,
   MasterTableCell,
   MasterTableActions,
+  MasterStatusBadge,
 } from "../../shared/components";
 
 import type { Group } from "../types/groups.types";
@@ -16,14 +15,16 @@ interface GroupsTableProps {
   groups: Group[];
   onEdit: (id: number) => void;
   onDelete: (id: number) => void;
-  onSupplyRules: (id: number) => void;
+  onPriorities: (id: number) => void;
+  isDeleting?: boolean;
 }
 
 export function GroupsTable({
   groups,
   onEdit,
   onDelete,
-  onSupplyRules,
+  onPriorities,
+  isDeleting = false,
 }: GroupsTableProps) {
   return (
     <MasterTable
@@ -41,12 +42,8 @@ export function GroupsTable({
           label: "Status",
           align: "center",
         },
-        {
-          label: "Actions",
-          align: "center",
-          className: "w-[140px]",
-        },
       ]}
+      hasActions
       empty={groups.length === 0}
       emptyMessage="No groups found"
     >
@@ -57,34 +54,26 @@ export function GroupsTable({
           </MasterTableCell>
 
           <MasterTableCell>
-            <Badge variant="secondary">
+            {/* <Badge variant="secondary">
               {group.delivery_session}
-            </Badge>
+            </Badge> */}
+            <MasterStatusBadge label={group.delivery_session} />
           </MasterTableCell>
 
           <MasterTableCell>
-            {group.vehicle_id ?? "—"}
+            {group.master_vehicle?.vehicle_number ?? "—"}
           </MasterTableCell>
 
           <MasterTableCell align="center">
-            <Badge
-              variant={
-                group.is_active
-                  ? "default"
-                  : "secondary"
-              }
-            >
-              {group.is_active
-                ? "Active"
-                : "Inactive"}
-            </Badge>
+            <MasterStatusBadge active={group.is_active} />
           </MasterTableCell>
 
-          <MasterTableActions>
+          {/* <MasterTableActions>
             <Button
               variant="ghost"
               size="icon-sm"
               title="Edit group"
+              aria-label={`Edit ${group.name}`}
               onClick={() => onEdit(group.id)}
             >
               <Edit className="size-4" />
@@ -94,7 +83,9 @@ export function GroupsTable({
               variant="ghost"
               size="icon-sm"
               title="Delete group"
+              aria-label={`Delete ${group.name}`}
               onClick={() => onDelete(group.id)}
+              disabled={isDeleting}
             >
               <Trash2 className="size-4" />
             </Button>
@@ -102,8 +93,26 @@ export function GroupsTable({
             <Button
               variant="ghost"
               size="icon-sm"
-              title="Configure supply rules"
-              onClick={() => onSupplyRules(group.id)}
+              title="Configure distributor product priorities"
+              aria-label={`Distributor product priorities for ${group.name}`}
+              onClick={() => onPriorities(group.id)}
+            >
+              <Settings2 className="size-4" />
+            </Button>
+          </MasterTableActions> */}
+          <MasterTableActions
+            entity="group"
+            name={group.name}
+            onEdit={() => onEdit(group.id)}
+            onDelete={() => onDelete(group.id)}
+            isDeleting={isDeleting}
+          >
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              title="Configure distributor product priorities"
+              aria-label={`Distributor product priorities for ${group.name}`}
+              onClick={() => onPriorities(group.id)}
             >
               <Settings2 className="size-4" />
             </Button>

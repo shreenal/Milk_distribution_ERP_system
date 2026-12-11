@@ -1,6 +1,6 @@
 import { Badge } from "@/shared/components/ui/badge";
 
-import { MasterSection } from "../../shared/components/MasterSection";
+import { MasterDetailField, MasterSection } from "../../shared/components";
 
 import { ConfigurationStatusBadge } from "./ConfigurationStatusBadge";
 import DistributorRatesTable from "./DistributorRatesTable";
@@ -8,7 +8,7 @@ import { ProcurementRulesSection } from "./ProcurementRulesSection";
 import { ProductLinksSection } from "./ProductLinksSection";
 import { ProductRatesTable } from "./ProductRatesTable";
 import { TrayConfigurationSection } from "./TrayConfigurationSection";
-
+import { DistributorProductPrioritiesSection } from "./DistributorProductPrioritiesSection";
 import type { ProductConfiguration } from "../types/products.types";
 
 interface ProductConfigurationViewProps {
@@ -33,92 +33,72 @@ export function ProductConfigurationView({
     master_product_group,
     product_links,
     procurement_rules,
+    distributor_product_priorities,
   } = configuration;
 
   return (
     <div className="space-y-6">
       <MasterSection title="Configuration Status">
-        <ConfigurationStatusBadge
-          configuration={configuration}
-          showDetails
-        />
+        <ConfigurationStatusBadge configuration={configuration} showDetails />
       </MasterSection>
 
       <MasterSection title="Product Master Data">
         <div className="grid grid-cols-2 gap-4">
-          <div>
-            <p className="text-sm text-muted-foreground">
-              Product Code
-            </p>
-            <p className="font-mono font-medium">
-              {configuration.code}
-            </p>
-          </div>
+          <MasterDetailField label="Product Code" className="font-mono">
+            {configuration.code}
+          </MasterDetailField>
 
-          <div>
-            <p className="text-sm text-muted-foreground">
-              Brand
-            </p>
-            <p className="font-medium">
-              {master_brand.name}
-            </p>
-          </div>
+          <MasterDetailField label="Brand">
+            {master_brand.name}
+          </MasterDetailField>
 
-          <div>
-            <p className="text-sm text-muted-foreground">
-              Product Group
-            </p>
-            <p className="font-medium">
-              {master_product_group.name}
+          <MasterDetailField label="Product Group">
+            {master_product_group.name}
+            <Badge variant="secondary" className="ml-2">
+              {master_product_group.category}
+            </Badge>
+          </MasterDetailField>
 
-              <Badge
-                variant="secondary"
-                className="ml-2"
-              >
-                {master_product_group.category}
-              </Badge>
-            </p>
-          </div>
+          <MasterDetailField label="Product Type">
+            {configuration.master_product_type?.name || "—"}
+          </MasterDetailField>
 
-          <div>
-            <p className="text-sm text-muted-foreground">
-              Product Type
-            </p>
-            <p className="font-medium">
-              {configuration.master_product_type?.name || "—"}
-            </p>
-          </div>
+          <MasterDetailField label="Packaging">
+            {configuration.packaging_size} {configuration.packaging_unit}
+            {configuration.master_packaging_type &&
+              ` (${configuration.master_packaging_type.name})`}
+          </MasterDetailField>
 
-          <div>
-            <p className="text-sm text-muted-foreground">
-              Packaging
-            </p>
-            <p className="font-medium">
-              {configuration.packaging_size}{" "}
-              {configuration.packaging_unit}
+          <MasterDetailField label="Order Unit">
+            {configuration.product_order_unit?.order_unit_type?.name || "—"}
+          </MasterDetailField>
 
-              {configuration.master_packaging_type &&
-                ` (${configuration.master_packaging_type.name})`}
-            </p>
-          </div>
+          <MasterDetailField label="Units Per Order Unit">
+            {configuration.product_order_unit?.units_per_order_unit ?? "—"}
+          </MasterDetailField>
 
-          <div>
-            <p className="text-sm text-muted-foreground">
-              GST
-            </p>
-            <p className="font-medium">
-              {configuration.gst_percentage}%
+          <MasterDetailField label="Pricing Quantity">
+            {configuration.product_order_unit?.pricing_quantity ?? "—"}
+          </MasterDetailField>
 
-              {configuration.is_gst_inclusive &&
-                " (Inclusive)"}
-            </p>
-          </div>
+          <MasterDetailField label="Pricing Unit">
+            {configuration.product_order_unit?.pricing_unit ?? "—"}
+          </MasterDetailField>
+
+          <MasterDetailField label="GST">
+            {configuration.gst_percentage}%
+          </MasterDetailField>
         </div>
       </MasterSection>
 
       <ProcurementRulesSection
         product={configuration}
         procurementRules={procurement_rules}
+      />
+
+      <DistributorProductPrioritiesSection
+        product={configuration}
+        priorities={distributor_product_priorities}
       />
 
       <ProductLinksSection

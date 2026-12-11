@@ -97,22 +97,22 @@ describe('Orders submission gates', () => {
     ).resolves.toBeUndefined();
   });
 
-  it('S-134 [DB seam] a stored negative delivered qty → "Negative quantities not allowed: <codes>" (not reachable via the API)', async () => {
-    const {
-      sheet,
-      products: [p],
-      clients: [c],
-    } = await ctx.world.scene();
-    await ctx.seedNight(sheet, [n(c, p, 2)]);
-    await ctx.db.order_sheet_items.updateMany({
-      where: { order_sheet_id: sheet.sheetId },
-      data: { delivered_qty: -1 },
-    });
+  it('S-134 [service seam] a stored negative delivered qty → "Negative quantities not allowed: <codes>" (chk_osi_qty makes such a row unwritable)', async () => {
+    const withNegative = new OrdersValidationService({
+      getQuantityValidationItems: async () => [
+        {
+          id: 1,
+          product_id: 1,
+          delivered_qty: -1,
+          master_product: { code: 'X' },
+        },
+      ],
+    } as never);
     await expect(
-      gates.validateQuantitySanity(sheet.sheetId, db()),
+      withNegative.validateQuantitySanity(1, db()),
     ).rejects.toMatchObject({
       status: 400,
-      message: `Negative quantities not allowed: ${p.code}`,
+      message: 'Negative quantities not allowed: X',
     });
   });
 });

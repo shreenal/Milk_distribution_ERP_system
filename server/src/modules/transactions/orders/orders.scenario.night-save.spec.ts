@@ -788,7 +788,6 @@ describe('Orders night save', () => {
         products: [
           {
             gst: 18,
-            inclusive: false,
             units: 1,
             pricingQty: 1,
             distributors: [{ dist: world.distA, rate: 100 }],
@@ -801,28 +800,27 @@ describe('Orders night save', () => {
       ).toBe(1180);
     });
 
-    it('S-64 GST-inclusive: qty 10, rate 118, 18% → night bill 1180', async () => {
-      const { world } = ctx;
-      const {
-        sheet,
-        products: [p],
-        clients: [c],
-      } = await world.scene({
-        products: [
-          {
-            gst: 18,
-            inclusive: true,
-            units: 1,
-            pricingQty: 1,
-            distributors: [{ dist: world.distA, rate: 118 }],
-          },
-        ],
-      });
-      await ctx.seedNight(sheet, [n(c, p, 10)]);
-      expect(
-        num((await ctx.line(sheet.sheetId, c.id, p.id))!.night_bill_amount),
-      ).toBe(1180);
-    });
+    // it('S-64 GST-inclusive: qty 10, rate 118, 18% → night bill 1180', async () => {
+    //   const { world } = ctx;
+    //   const {
+    //     sheet,
+    //     products: [p],
+    //     clients: [c],
+    //   } = await world.scene({
+    //     products: [
+    //       {
+    //         gst: 18,
+    //         units: 1,
+    //         pricingQty: 1,
+    //         distributors: [{ dist: world.distA, rate: 118 }],
+    //       },
+    //     ],
+    //   });
+    //   await ctx.seedNight(sheet, [n(c, p, 10)]);
+    //   expect(
+    //     num((await ctx.line(sheet.sheetId, c.id, p.id))!.night_bill_amount),
+    //   ).toBe(1180);
+    // });
 
     it('S-65 pricing quantity 12, Rs 56/L, 10 crates, 0% GST → Rs 6,720', async () => {
       const {
@@ -955,7 +953,7 @@ describe('Orders night save', () => {
       expect(await ctx.trayRows(sheet.sheetId)).toHaveLength(1);
       await ctx.db.master_product.update({
         where: { id: p.id },
-        data: { gst_percentage: 5, is_gst_inclusive: true },
+        data: { gst_percentage: 5 },
       });
       await world.deleteRates(p); // proves no lookup happens
 
@@ -970,7 +968,6 @@ describe('Orders night save', () => {
       expect(num(l.final_bill_amount)).toBe(0);
       expect(num(l.final_selling_rate)).toBe(56); // = stored night rate
       expect(num(l.final_gst_percentage)).toBe(5); // product's CURRENT values
-      expect(l.final_gst_inclusive).toBe(true);
       expect(await ctx.trayRows(sheet.sheetId)).toHaveLength(0); // ledger recalculated
     });
 
@@ -994,7 +991,6 @@ describe('Orders night save', () => {
         'final_gst_amount',
         'final_taxable_amount',
         'final_bill_amount',
-        'final_gst_inclusive',
       ] as const) {
         expect(l[f], f).toBeNull();
       }

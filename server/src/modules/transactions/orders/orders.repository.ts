@@ -5,7 +5,12 @@ import {
 } from '@nestjs/common';
 
 import { PrismaService } from '../../../prisma/prisma.service.js';
-import { Prisma, SupplyCategory } from '../../../generated/prisma/client.js';
+import {
+  OrderPaperStatus,
+  PaperAuditAction,
+  Prisma,
+  SupplyCategory,
+} from '../../../generated/prisma/client.js';
 import { PrismaOrTransaction } from '../../../types/transaction.types.js';
 import { touchIfTokenMatches } from '../../../common/prisma/touch-if-unchanged.util.js';
 import { DeliveredRow, UpsertRow } from '../../../types/order.types.js';
@@ -201,6 +206,7 @@ export class OrdersRepository {
             distributor: { select: { id: true, name: true } },
           },
         },
+        supplier_distributor: { select: { id: true, name: true } },
       },
     });
   }
@@ -346,12 +352,16 @@ export class OrdersRepository {
     const products = await db.master_product.findMany({
       where: { id: { in: productIds } },
       include: {
+        master_brand: true,
+        master_product_group: true,
+        master_product_type: true,
         master_packaging_type: true,
         product_order_unit: {
           select: {
             units_per_order_unit: true,
             pricing_quantity: true,
             pricing_unit: true,
+            order_unit_type: { select: { name: true } },
           },
         },
       },
@@ -596,7 +606,7 @@ export class OrdersRepository {
   }
 
   private valuesTuple(r: UpsertRow) {
-    return Prisma.sql`(${r.order_sheet_id}, ${r.client_id}, ${r.product_id}, ${r.product_link_id}, ${r.ordered_qty}, ${r.night_selling_rate}, ${r.night_bill_amount}, ${r.tray_type_id}, ${r.units_per_order_unit}, ${r.pricing_quantity}, ${r.pricing_unit}::"PricingUnit", ${r.delivered_qty}, ${r.final_selling_rate}, ${r.final_gst_percentage}, ${r.final_gst_amount}, ${r.final_taxable_amount}, ${r.final_bill_amount}, ${r.owner_distributor_id}, ${r.final_gst_inclusive}, ${r.resolved_via_fallback}, (now() AT TIME ZONE 'UTC'), (now() AT TIME ZONE 'UTC'))`;
+    return Prisma.sql`(${r.order_sheet_id}, ${r.client_id}, ${r.product_id}, ${r.product_link_id}, ${r.ordered_qty}, ${r.night_selling_rate}, ${r.night_bill_amount}, ${r.tray_type_id}, ${r.units_per_order_unit}, ${r.pricing_quantity}, ${r.pricing_unit}::"PricingUnit", ${r.delivered_qty}, ${r.final_selling_rate}, ${r.final_gst_percentage}, ${r.final_gst_amount}, ${r.final_taxable_amount}, ${r.final_bill_amount}, ${r.owner_distributor_id}, ${r.resolved_via_fallback}, ${r.supplier_distributor_id}, ${r.product_label}, ${r.order_unit_name}, (now() AT TIME ZONE 'UTC'), (now() AT TIME ZONE 'UTC'))`;
   }
 
   private async upsertChunk(rows: UpsertRow[], db: PrismaOrTransaction) {
@@ -613,8 +623,8 @@ export class OrdersRepository {
          units_per_order_unit, pricing_quantity, pricing_unit,
          delivered_qty, final_selling_rate, final_gst_percentage,
          final_gst_amount, final_taxable_amount, final_bill_amount,
-         owner_distributor_id, final_gst_inclusive, resolved_via_fallback,
-         created_at, updated_at)
+         owner_distributor_id, resolved_via_fallback,
+         supplier_distributor_id, product_label, order_unit_name, created_at, updated_at)
       VALUES ${values}
       ON CONFLICT (order_sheet_id, client_id, product_link_id)
       DO UPDATE SET
@@ -627,10 +637,10 @@ export class OrdersRepository {
         final_gst_amount     = CASE WHEN ${reraised} THEN NULL ELSE COALESCE(EXCLUDED.final_gst_amount, order_sheet_items.final_gst_amount) END,
         final_taxable_amount = CASE WHEN ${reraised} THEN NULL ELSE COALESCE(EXCLUDED.final_taxable_amount, order_sheet_items.final_taxable_amount) END,
         final_bill_amount    = CASE WHEN ${reraised} THEN NULL ELSE COALESCE(EXCLUDED.final_bill_amount, order_sheet_items.final_bill_amount) END,
-        final_gst_inclusive  = CASE WHEN ${reraised} THEN NULL ELSE COALESCE(EXCLUDED.final_gst_inclusive, order_sheet_items.final_gst_inclusive) END,
         owner_distributor_id = COALESCE(order_sheet_items.owner_distributor_id, EXCLUDED.owner_distributor_id),
         updated_at = EXCLUDED.updated_at
-        -- tray_type_id, units_per_order_unit, pricing_*, resolved_via_fallback: frozen at creation
+         -- tray_type_id, units_per_order_unit, pricing_*, resolved_via_fallback, supplier_distributor_id,
+         -- product_label, order_unit_name: frozen at creation
     `);
     } catch (e) {
       // Second unique key (client, product) hit with a different link: only reachable via a race.
@@ -652,7 +662,7 @@ export class OrdersRepository {
       const values = Prisma.join(
         chunk.map(
           (r) =>
-            Prisma.sql`(${r.order_sheet_id}::int, ${r.client_id}::int, ${r.product_link_id}::int, ${r.delivered_qty}::numeric, ${r.final_selling_rate}::numeric, ${r.final_gst_percentage}::numeric, ${r.final_gst_amount}::numeric, ${r.final_taxable_amount}::numeric, ${r.final_bill_amount}::numeric, ${r.final_gst_inclusive}::boolean)`,
+            Prisma.sql`(${r.order_sheet_id}::int, ${r.client_id}::int, ${r.product_link_id}::int, ${r.delivered_qty}::numeric, ${r.final_selling_rate}::numeric, ${r.final_gst_percentage}::numeric, ${r.final_gst_amount}::numeric, ${r.final_taxable_amount}::numeric, ${r.final_bill_amount}::numeric)`,
         ),
       );
       await db.$executeRaw(Prisma.sql`
@@ -660,10 +670,10 @@ export class OrdersRepository {
       SET delivered_qty = v.delivered_qty, final_selling_rate = v.final_selling_rate,
           final_gst_percentage = v.final_gst_percentage, final_gst_amount = v.final_gst_amount,
           final_taxable_amount = v.final_taxable_amount, final_bill_amount = v.final_bill_amount,
-          final_gst_inclusive = v.final_gst_inclusive, updated_at = (now() AT TIME ZONE 'UTC')
+          updated_at = (now() AT TIME ZONE 'UTC')
       FROM (VALUES ${values}) AS v(order_sheet_id, client_id, product_link_id, delivered_qty,
         final_selling_rate, final_gst_percentage, final_gst_amount, final_taxable_amount,
-        final_bill_amount, final_gst_inclusive)
+        final_bill_amount)
       WHERE osi.order_sheet_id = v.order_sheet_id AND osi.client_id = v.client_id
         AND osi.product_link_id = v.product_link_id
     `);
@@ -686,8 +696,8 @@ export class OrdersRepository {
              units_per_order_unit, pricing_quantity, pricing_unit,
              delivered_qty, final_selling_rate, final_gst_percentage,
              final_gst_amount, final_taxable_amount, final_bill_amount,
-             owner_distributor_id, final_gst_inclusive, resolved_via_fallback,
-             created_at, updated_at)
+             owner_distributor_id, resolved_via_fallback,
+             supplier_distributor_id, product_label, order_unit_name, created_at, updated_at)
           VALUES ${values}
         `);
       } catch (e) {
@@ -726,6 +736,83 @@ export class OrdersRepository {
       owners.set(client.id, client.owner_distributor_id);
     }
     return owners;
+  }
+
+  // ---- OD-17: reprice of a reopened paper ----
+
+  async findPaperForReprice(
+    paperId: number,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.order_paper.findUnique({
+      where: { id: paperId },
+      select: { id: true, status: true, sale_date: true },
+    });
+  }
+
+  // Lines that were billed (delivered > 0). Zero lines carry no amount.
+  async getDeliveredLinesForReprice(
+    paperId: number,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.order_sheet_items.findMany({
+      where: {
+        order_sheet: { order_paper_id: paperId },
+        delivered_qty: { gt: 0 },
+      },
+      select: {
+        id: true,
+        order_sheet_id: true,
+        client_id: true,
+        product_link_id: true,
+        delivered_qty: true,
+        final_selling_rate: true,
+        final_gst_percentage: true,
+        final_bill_amount: true,
+        pricing_quantity: true,
+        product_label: true,
+        master_client: { select: { name: true } },
+        master_product: {
+          select: { gst_percentage: true },
+        },
+      },
+      orderBy: { id: 'asc' },
+    });
+  }
+
+  async getSheetTokens(
+    sheetIds: number[],
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    const sheets = await db.order_sheet.findMany({
+      where: { id: { in: sheetIds } },
+      select: { id: true, order_items_updated_at: true },
+    });
+    return new Map(sheets.map((s) => [s.id, s.order_items_updated_at]));
+  }
+
+  async createRepriceAudit(
+    entry: {
+      paperId: number;
+      userId: number;
+      reason: string;
+      details: Prisma.InputJsonValue;
+    },
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    // Written here (not through the Paper repository) to keep Orders free of a
+    // dependency on the Paper module.
+    return db.paper_audit_log.create({
+      data: {
+        order_paper_id: entry.paperId,
+        action: PaperAuditAction.ORDER_REPRICED,
+        from_status: OrderPaperStatus.REOPENED,
+        to_status: OrderPaperStatus.REOPENED,
+        user_id: entry.userId,
+        reason: entry.reason,
+        details: entry.details,
+      },
+    });
   }
 
   async touchOrderItemsIfUnchanged(

@@ -3,6 +3,8 @@ import { PrismaService } from '../../../../prisma/prisma.service.js';
 
 import { CreatePackagingTypeDto } from './dto/create-packaging-type.dto.js';
 import { UpdatePackagingTypeDto } from './dto/update-packaging-type.dto.js';
+import { PrismaOrTransaction } from '../../../../types/transaction.types.js';
+import { countProductTransactionUsage } from '../../../../common/utils/product-usage.util.js';
 
 @Injectable()
 export class PackagingTypesRepository {
@@ -16,14 +18,14 @@ export class PackagingTypesRepository {
     });
   }
 
-  async findById(id: number) {
-    return this.prisma.master_packaging_type.findUnique({
+  async findById(id: number, db: PrismaOrTransaction = this.prisma) {
+    return db.master_packaging_type.findUnique({
       where: { id },
     });
   }
 
-  async findByName(name: string) {
-    return this.prisma.master_packaging_type.findFirst({
+  async findByName(name: string, db: PrismaOrTransaction = this.prisma) {
+    return db.master_packaging_type.findFirst({
       where: { name: { equals: name, mode: 'insensitive' } },
     });
   }
@@ -34,8 +36,12 @@ export class PackagingTypesRepository {
     });
   }
 
-  async update(id: number, dto: UpdatePackagingTypeDto) {
-    return this.prisma.master_packaging_type.update({
+  async update(
+    id: number,
+    dto: UpdatePackagingTypeDto,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.master_packaging_type.update({
       where: { id },
       data: dto,
     });
@@ -45,6 +51,10 @@ export class PackagingTypesRepository {
     return this.prisma.master_packaging_type.delete({
       where: { id },
     });
+  }
+
+  countTransactionUsage(id: number, db: PrismaOrTransaction = this.prisma) {
+    return countProductTransactionUsage(db, { packaging_type_id: id });
   }
 
   async countUsage(id: number) {

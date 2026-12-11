@@ -3,6 +3,7 @@ import { PrismaService } from '../../../../prisma/prisma.service.js';
 
 import { CreateTrayTypeDto } from './dto/create-tray-type.dto.js';
 import { UpdateTrayTypeDto } from './dto/update-tray-type.dto.js';
+import { PrismaOrTransaction } from '../../../../types/transaction.types.js';
 
 @Injectable()
 export class TrayTypesRepository {
@@ -47,8 +48,8 @@ export class TrayTypesRepository {
     });
   }
 
-  async findById(id: number) {
-    return this.prisma.master_tray_type.findUnique({
+  async findById(id: number, db: PrismaOrTransaction = this.prisma) {
+    return db.master_tray_type.findUnique({
       where: { id },
       include: {
         master_brand: true,
@@ -56,8 +57,12 @@ export class TrayTypesRepository {
     });
   }
 
-  async findByBrandAndColor(brandId: number, color: string) {
-    return this.prisma.master_tray_type.findFirst({
+  async findByBrandAndColor(
+    brandId: number,
+    color: string,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.master_tray_type.findFirst({
       where: {
         brand_id: brandId,
         color: { equals: color, mode: 'insensitive' },
@@ -71,8 +76,12 @@ export class TrayTypesRepository {
     });
   }
 
-  async update(id: number, dto: UpdateTrayTypeDto) {
-    return this.prisma.master_tray_type.update({
+  async update(
+    id: number,
+    dto: UpdateTrayTypeDto,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.master_tray_type.update({
       where: { id },
       data: dto,
     });
@@ -84,15 +93,25 @@ export class TrayTypesRepository {
     });
   }
 
-  async countUsage(id: number) {
-    const [items, purchases] = await Promise.all([
-      this.prisma.order_sheet_items.count({ where: { tray_type_id: id } }),
-      this.prisma.purchase_entry.count({ where: { tray_type_id: id } }),
+  // OD-10.15: the tray ledgers carry no label, so they count as use too.
+  async countUsage(id: number, db: PrismaOrTransaction = this.prisma) {
+    const where = { tray_type_id: id };
+    const counts = await Promise.all([
+      db.order_sheet_items.count({ where }),
+      db.purchase_entry.count({ where }),
+      db.client_tray_transaction.count({ where }),
+      db.dairy_tray_transaction.count({ where }),
     ]);
-    return items + purchases;
+    return counts.reduce((sum, n) => sum + n, 0);
   }
 
-  countRules(id: number) {
-    return this.prisma.product_tray_rule.count({ where: { tray_type_id: id } });
+  countRules(id: number, db: PrismaOrTransaction = this.prisma) {
+    return db.product_tray_rule.count({ where: { tray_type_id: id } });
+  }
+
+  countActiveRules(id: number, db: PrismaOrTransaction = this.prisma) {
+    return db.product_tray_rule.count({
+      where: { tray_type_id: id, is_active: true },
+    });
   }
 }

@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '../../../../generated/prisma/client.js';
-
+import {
+  OrderPaperStatus,
+  Prisma,
+} from '../../../../generated/prisma/client.js';
+import { PrismaOrTransaction } from '../../../../types/transaction.types.js';
 import { PrismaService } from '../../../../prisma/prisma.service.js';
 
 import { CreateClientDto } from './dto/create-client.dto.js';
@@ -36,8 +39,8 @@ export class ClientsRepository {
     });
   }
 
-  findById(id: number) {
-    return this.prisma.master_client.findUnique({
+  findById(id: number, db: PrismaOrTransaction = this.prisma) {
+    return db.master_client.findUnique({
       where: { id },
       include: clientInclude,
     });
@@ -50,12 +53,31 @@ export class ClientsRepository {
     });
   }
 
-  update(id: number, dto: UpdateClientDto) {
-    return this.prisma.master_client.update({
+  update(
+    id: number,
+    dto: UpdateClientDto,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.master_client.update({
       where: { id },
       data: dto,
       include: clientInclude,
     });
+  }
+
+  /** Latest stored closing balance per (tray type, category) in the group, as the ledger carries it. */
+  async hasOutstandingTrays(
+    clientId: number,
+    groupId: number,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    const rows = await db.client_tray_transaction.findMany({
+      where: { client_id: clientId, order_sheet: { group_id: groupId } },
+      orderBy: { order_sheet: { order_paper: { sale_date: 'desc' } } },
+      distinct: ['tray_type_id', 'category'],
+      select: { closing_balance: true },
+    });
+    return rows.some((row) => row.closing_balance !== 0);
   }
 
   updateCode(id: number, code: string) {
@@ -81,5 +103,23 @@ export class ClientsRepository {
         include: clientInclude,
       });
     });
+  }
+
+  async hasOpenPaperActivity(
+    clientId: number,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    const open = { status: { not: OrderPaperStatus.FINALIZED } };
+    const [line, collection] = await Promise.all([
+      db.order_sheet_items.findFirst({
+        where: { client_id: clientId, order_sheet: { order_paper: open } },
+        select: { id: true },
+      }),
+      db.client_collection.findFirst({
+        where: { client_id: clientId, order_sheet: { order_paper: open } },
+        select: { id: true },
+      }),
+    ]);
+    return line !== null || collection !== null;
   }
 }

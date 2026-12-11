@@ -1,236 +1,249 @@
-import { useEffect, useState } from "react";
+import { useState, type FormEvent } from "react";
 
-import { Button } from "@/shared/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/shared/components/ui/dialog";
 import { Input } from "@/shared/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/shared/components/ui/select";
+import {
+  MasterActiveField,
+  MasterDataSelector,
+  MasterField,
+  MasterFormFooter,
+  MasterFormModal,
+} from "../../shared/components";
+
 import { useActiveDairies } from "../../dairies/queries/useDairies";
 
 import type {
   Brand,
+  BrandDairy,
   CreateBrandInput,
   GatepassDatePolicy,
-  UpdateBrandInput,
 } from "../types/brands.types";
-
-import { useCreateBrand } from "../mutations/useCreateBrand";
-import { useUpdateBrand } from "../mutations/useUpdateBrand";
 
 interface BrandModalProps {
   open: boolean;
+  brand: Brand | null;
+  isSubmitting?: boolean;
   onClose: () => void;
-  brand?: Brand | null;
+  onSubmit: (data: CreateBrandInput) => Promise<void>;
 }
 
 export function BrandModal({
   open,
-  onClose,
   brand,
+  isSubmitting = false,
+  onClose,
+  onSubmit,
 }: BrandModalProps) {
-  const isEditing = Boolean(brand);
+  return (
+    // <Dialog
+    //   open={open}
+    //   onOpenChange={(value) => {
+    //     if (!value && !isSubmitting) {
+    //       onClose();
+    //     }
+    //   }}
+    // >
+    //   <DialogContent>
+    //     <DialogHeader>
+    //       <DialogTitle>
+    //         {brand ? "Edit Brand" : "Add Brand"}
+    //       </DialogTitle>
+    //     </DialogHeader>
 
-  const [name, setName] = useState("");
-  const [dairyId, setDairyId] = useState<number | null>(null);
+    //     {/* Mounted only while open, so state is initialised once per open and
+    //         background refetches cannot overwrite what the user is typing. */}
+    //     {open && (
+    //       <BrandModalForm
+    //         key={brand?.id ?? "new"}
+    //         brand={brand}
+    //         isSubmitting={isSubmitting}
+    //         onClose={onClose}
+    //         onSubmit={onSubmit}
+    //       />
+    //     )}
+    //   </DialogContent>
+    // </Dialog>
+    <MasterFormModal
+      open={open}
+      title={brand ? "Edit Brand" : "Add Brand"}
+      isSubmitting={isSubmitting}
+      onClose={onClose}
+    >
+      <BrandModalForm
+        key={brand?.id ?? "new"}
+        brand={brand}
+        isSubmitting={isSubmitting}
+        onClose={onClose}
+        onSubmit={onSubmit}
+      />
+    </MasterFormModal>
+  );
+}
+
+type BrandModalFormProps = Omit<BrandModalProps, "open">;
+
+function BrandModalForm({
+  brand,
+  isSubmitting = false,
+  onClose,
+  onSubmit,
+}: BrandModalFormProps) {
+  const [name, setName] = useState(brand?.name ?? "");
+  const [dairyId, setDairyId] = useState<number | null>(
+    brand?.dairy_id ?? null,
+  );
   const [gatepassDatePolicy, setGatepassDatePolicy] =
-    useState<GatepassDatePolicy>("SAME_DAY");
-  const [isActive, setIsActive] = useState(true);
+    useState<GatepassDatePolicy>(brand?.gatepass_date_policy ?? "SAME_DAY");
+  const [isActive, setIsActive] = useState(brand?.is_active ?? true);
 
-  const createBrand = useCreateBrand();
-  const updateBrand = useUpdateBrand();
-  const {
-    data: dairies = [],
-    isLoading: isDairiesLoading,
-  } = useActiveDairies();
+  const { data: dairies = [], isLoading: isDairiesLoading } =
+    useActiveDairies();
 
-  useEffect(() => {
-    if (brand) {
-      setName(brand.name);
-      setDairyId(brand.dairy_id);
-      setGatepassDatePolicy(
-        brand.gatepass_date_policy,
-      );
-      setIsActive(brand.is_active);
-    } else {
-      setName("");
-      setDairyId(null);
-      setGatepassDatePolicy("SAME_DAY");
-      setIsActive(true);
-    }
-  }, [brand, open]);
+  // Only active dairies are listed; keep an inactive current dairy selectable.
+  const dairyOptions: BrandDairy[] =
+    brand && !dairies.some((dairy) => dairy.id === brand.dairy_id)
+      ? [...dairies, brand.master_dairy]
+      : dairies;
 
-  const handleSubmit = async (
-    event: React.FormEvent<HTMLFormElement>,
-  ) => {
+  const isEditing = brand !== null;
+  const trimmedName = name.trim();
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (!name.trim() || !dairyId) {
+    if (isSubmitting || !trimmedName || dairyId === null) {
       return;
     }
 
-    if (isEditing && brand) {
-      const data: UpdateBrandInput = {
-        name: name.trim(),
-        dairy_id: dairyId,
-        gatepass_date_policy: gatepassDatePolicy,
-        is_active: isActive,
-      };
-
-      await updateBrand.mutateAsync({
-        id: brand.id,
-        data,
-      });
-    } else {
-      const data: CreateBrandInput = {
-        name: name.trim(),
-        dairy_id: dairyId,
-        gatepass_date_policy: gatepassDatePolicy,
-        is_active: isActive,
-      };
-
-      await createBrand.mutateAsync(data);
-    }
-
-    onClose();
+    await onSubmit({
+      name: trimmedName,
+      dairy_id: dairyId,
+      gatepass_date_policy: gatepassDatePolicy,
+      is_active: isActive,
+    });
   };
 
-  const isPending =
-    createBrand.isPending || updateBrand.isPending;
-
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(value) => {
-        if (!value) {
-          onClose();
-        }
-      }}
-    >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>
-            {isEditing ? "Edit Brand" : "Add Brand"}
-          </DialogTitle>
-        </DialogHeader>
+    <form onSubmit={handleSubmit} className="space-y-5">
+      {/* <Field>
+        <FieldLabel htmlFor="brand-name">
+          Brand Name <span className="text-destructive">*</span>
+        </FieldLabel> */}
+      <MasterField label="Brand Name" htmlFor="brand-name" required>
+        <Input
+          id="brand-name"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          placeholder="e.g. Amul"
+          maxLength={100}
+          required
+          disabled={isSubmitting}
+        />
+      </MasterField>
 
-        <form
-          onSubmit={handleSubmit}
-          className="space-y-4"
+      {/* <Field>
+        <FieldLabel htmlFor="brand-dairy">
+          Dairy <span className="text-destructive">*</span>
+        </FieldLabel> */}
+      <MasterDataSelector
+        id="brand-dairy"
+        label="Dairy"
+        placeholder="Select dairy"
+        value={dairyId ?? undefined}
+        onChange={(value) => setDairyId(value ?? null)}
+        options={dairyOptions}
+        isLoading={isDairiesLoading}
+        disabled={isSubmitting}
+        required
+        getOptionLabel={(dairy) => dairy.name}
+        getOptionValue={(dairy) => dairy.id}
+      />
+
+      {/* <Field>
+        <FieldLabel htmlFor="brand-policy">
+          Gatepass Date Policy
+        </FieldLabel> */}
+      <MasterField label="Gatepass Date Policy" htmlFor="brand-policy">
+        <Select
+          value={gatepassDatePolicy}
+          onValueChange={(value) => {
+            if (value) {
+              setGatepassDatePolicy(value as GatepassDatePolicy);
+            }
+          }}
+          disabled={isSubmitting}
         >
-          <div className="space-y-2">
-            <label className="text-sm font-medium">
-              Brand Name
-            </label>
+          <SelectTrigger id="brand-policy" className="w-full">
+            <SelectValue />
+          </SelectTrigger>
 
-            <Input
-              value={name}
-              onChange={(event) =>
-                setName(event.target.value)
-              }
-              placeholder="e.g. Amul"
-              maxLength={100}
-              required
-            />
-          </div>
+          <SelectContent>
+            <SelectItem value="SAME_DAY">Same Day</SelectItem>
+            <SelectItem value="PREVIOUS_DAY">Previous Day</SelectItem>
+          </SelectContent>
+        </Select>
+      </MasterField>
 
-          <div className="space-y-2">
-            <label className="text-sm font-medium">
-              Dairy
-            </label>
-
-            <select
-              value={dairyId ?? ""}
-              onChange={(event) =>
-                setDairyId(
-                  event.target.value
-                    ? Number(event.target.value)
-                    : null,
-                )
-              }
-              disabled={isDairiesLoading || isPending}
-              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-            >
-              <option value="">
-                {isDairiesLoading
-                  ? "Loading dairies..."
-                  : "Select dairy"}
-              </option>
-
-              {dairies.map((dairy) => (
-                <option
-                  key={dairy.id}
-                  value={dairy.id}
-                >
-                  {dairy.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="space-y-2">
-            <label className="text-sm font-medium">
-              Gatepass Date Policy
-            </label>
-
-            <select
-              value={gatepassDatePolicy}
-              onChange={(event) =>
-                setGatepassDatePolicy(
-                  event.target.value as GatepassDatePolicy,
-                )
-              }
-              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-            >
-              <option value="SAME_DAY">
-                Same Day
-              </option>
-              <option value="NEXT_DAY">
-                Next Day
-              </option>
-            </select>
-          </div>
-
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={isActive}
-              onChange={(event) =>
-                setIsActive(event.target.checked)
-              }
-            />
-
+      {/* <Field orientation="horizontal">
+        <FieldContent>
+          <FieldLabel htmlFor="brand-active">
             Active
-          </label>
+          </FieldLabel>
 
-          <div className="flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={onClose}
-            >
-              Cancel
-            </Button>
+          <FieldDescription>
+            Inactive brands are left out of the active list used for selection.
+          </FieldDescription>
+        </FieldContent>
 
-            <Button
-              type="submit"
-              disabled={
-                !name.trim() ||
-                !dairyId ||
-                isPending
-              }
-            >
-              {isPending
-                ? "Saving..."
-                : isEditing
-                  ? "Update Brand"
-                  : "Create Brand"}
-            </Button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
+        <Switch
+          id="brand-active"
+          checked={isActive}
+          onCheckedChange={setIsActive}
+          disabled={isSubmitting}
+        />
+      </Field> */}
+      <MasterActiveField
+        id="brand-active"
+        checked={isActive}
+        onCheckedChange={setIsActive}
+        disabled={isSubmitting}
+        description="Inactive brands are left out of the active list used for selection."
+      />
+      {/* <div className="flex justify-end gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={onClose}
+          disabled={isSubmitting}
+        >
+          Cancel
+        </Button>
+
+        <Button
+          type="submit"
+          disabled={
+            isSubmitting || !trimmedName || dairyId === null
+          }
+        >
+          {isSubmitting
+            ? "Saving..."
+            : isEditing
+              ? "Update Brand"
+              : "Create Brand"}
+        </Button>
+      </div> */}
+      <MasterFormFooter
+        isSubmitting={isSubmitting}
+        canSubmit={!!trimmedName && dairyId !== null}
+        submitLabel={isEditing ? "Update Brand" : "Create Brand"}
+        onCancel={onClose}
+      />
+    </form>
   );
 }

@@ -344,10 +344,13 @@ describe('Client Trays recalculation and propagation', () => {
       expect(failed.status).toBe('FAILED');
       expect(failed.last_error).toContain('returned but only 2 outstanding');
 
-      await ctx.db.client_tray_transaction.updateMany({
-        where: { order_sheet_id: l.sheetId },
-        data: { trays_returned: 1, closing_balance: 1 },
-      });
+      // [seam] chk_ctt_closing requires closing = opening + taken - returned.
+      await ctx.db.$executeRaw`
+        UPDATE client_tray_transaction
+        SET trays_returned = 1,
+            closing_balance = opening_balance + trays_taken - 1
+        WHERE order_sheet_id = ${l.sheetId}
+      `;
       // [seam] the Paper module is not mounted in the harness: the admin retry endpoint calls this repository method
       expect(await repo.requeueFailedForPaper(s.sheet.paperId)).toBe(1);
       expect(
@@ -548,7 +551,7 @@ describe('Client Trays recalculation and propagation', () => {
     ).toBe(false);
   });
 
-  it('T-155 a line stored with no tray type starts producing trays once a matching rule exists (accepted, CT-14.4)', async () => {
+  it('T-155 a line stored with no tray type keeps producing no trays, even after a matching rule exists (OD-10.5)', async () => {
     const s = await ctx.world.scene({ products: [{}], clients: 1 });
     const [c] = s.clients;
     const [p] = s.products;
@@ -569,10 +572,9 @@ describe('Client Trays recalculation and propagation', () => {
     });
     try {
       await ctx.seedNight(s.sheet, [n(c, p, 3)]); // any recalculation
-      expect((await stored(s.sheet.sheetId))[0]).toMatchObject({
-        tray_type_id: tt(ctx),
-        trays_taken: 3,
-      });
+      expect(await stored(s.sheet.sheetId)).toHaveLength(0);
+      const grid = rowOf(await view(s.sheet.sheetId), 'milkTrayGrid', c.id);
+      expect(cell(grid, tt(ctx)).taken ?? 0).toBe(0);
     } finally {
       await ctx.db.product_tray_rule.delete({ where: { id: rule.id } });
     }

@@ -5,11 +5,12 @@ import {
   IsString,
   MaxLength,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform } from 'class-transformer';
 import { TrimmedName } from '../../../../../common/dto/trimmed-name.decorator.js';
+import { strictNumber } from '../../../../../common/dto/strict-number.transform.js';
 
 export class CreateTrayTypeDto {
-  @Type(() => Number)
+  @Transform(strictNumber)
   @IsInt()
   brand_id!: number;
 

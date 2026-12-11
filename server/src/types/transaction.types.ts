@@ -1,7 +1,7 @@
 // ✅ src/common/types/transaction.types.ts
 
-import { Prisma, SupplyCategory } from '../generated/prisma/client.js';
-import { PrismaService } from '../../src/prisma/prisma.service.js';
+import type { Prisma, SupplyCategory } from '../generated/prisma/client.js';
+import type { PrismaService } from '../prisma/prisma.service.js';
 
 export type TransactionClient = Prisma.TransactionClient;
 

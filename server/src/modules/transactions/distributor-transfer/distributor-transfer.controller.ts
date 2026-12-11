@@ -1,4 +1,12 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 
 import { DistributorTransferService } from './distributor-transfer.service.js';
 
@@ -26,6 +34,7 @@ export class DistributorTransferController {
   }
 
   @Post(':paperId/generate')
+  @HttpCode(200)
   @Roles('EMPLOYEE')
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   generateTransfer(

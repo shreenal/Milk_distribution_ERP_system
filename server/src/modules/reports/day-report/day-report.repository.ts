@@ -1,13 +1,17 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service.js';
 import { OrderPaperStatus } from '../../../generated/prisma/client.js';
+import { PrismaOrTransaction } from '../../../types/transaction.types.js';
 
 @Injectable()
 export class DayReportRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  async findOrderPaperBySaleDate(saleDate: Date) {
-    return this.prisma.order_paper.findFirst({
+  async findOrderPaperBySaleDate(
+    saleDate: Date,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.order_paper.findFirst({
       where: {
         sale_date: saleDate,
         status: OrderPaperStatus.FINALIZED,
@@ -20,16 +24,19 @@ export class DayReportRepository {
     });
   }
 
-  async getSalesData(paperId: number) {
-    return this.prisma.order_sheet_items.findMany({
+  async getSalesData(paperId: number, db: PrismaOrTransaction = this.prisma) {
+    return db.order_sheet_items.findMany({
       where: {
         order_sheet: {
           order_paper_id: paperId,
         },
       },
       select: {
+        id: true,
         client_id: true,
         product_id: true,
+        product_label: true,
+        order_unit_name: true,
         delivered_qty: true,
 
         final_selling_rate: true,
@@ -42,45 +49,25 @@ export class DayReportRepository {
           select: {
             id: true,
             code: true,
-            packaging_size: true,
-            packaging_unit: true,
-
-            master_brand: {
-              select: {
-                id: true,
-                name: true,
-              },
-            },
 
             master_product_group: {
               select: {
-                id: true,
-                name: true,
                 category: true,
-              },
-            },
-
-            master_product_type: {
-              select: {
-                id: true,
-                name: true,
-              },
-            },
-
-            master_packaging_type: {
-              select: {
-                id: true,
-                name: true,
               },
             },
           },
         },
       },
+      // Oldest first, so the newest line's label wins when a product was renamed mid-paper.
+      orderBy: { id: 'asc' },
     });
   }
 
-  async getCollectionsData(paperId: number) {
-    return this.prisma.client_collection.findMany({
+  async getCollectionsData(
+    paperId: number,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.client_collection.findMany({
       where: {
         order_sheet: {
           order_paper_id: paperId,
@@ -99,8 +86,11 @@ export class DayReportRepository {
     });
   }
 
-  async getPurchaseData(paperId: number) {
-    return this.prisma.purchase_entry.findMany({
+  async getPurchaseData(
+    paperId: number,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.purchase_entry.findMany({
       where: {
         purchase_paper: {
           order_paper_id: paperId,
@@ -116,6 +106,7 @@ export class DayReportRepository {
         purchased_qty: true,
         purchase_rate: true,
         purchase_amount: true,
+        product_label: true,
 
         delivery_session: true,
         category: true,
@@ -159,8 +150,11 @@ export class DayReportRepository {
     });
   }
 
-  async getDairyTrayData(paperId: number) {
-    return this.prisma.dairy_tray_transaction.findMany({
+  async getDairyTrayData(
+    paperId: number,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.dairy_tray_transaction.findMany({
       where: {
         dairy_tray_paper: {
           order_paper_id: paperId,
@@ -202,8 +196,11 @@ export class DayReportRepository {
     });
   }
 
-  async getClientTrayData(paperId: number) {
-    return this.prisma.client_tray_transaction.findMany({
+  async getClientTrayData(
+    paperId: number,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.client_tray_transaction.findMany({
       where: {
         order_sheet: {
           order_paper_id: paperId,
@@ -240,8 +237,11 @@ export class DayReportRepository {
     });
   }
 
-  async getDistributorTransferData(paperId: number) {
-    return this.prisma.distributor_transfer.findMany({
+  async getDistributorTransferData(
+    paperId: number,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.distributor_transfer.findMany({
       where: {
         order_paper_id: paperId,
       },
@@ -250,6 +250,7 @@ export class DayReportRepository {
         owner_distributor_id: true,
         product_id: true,
         transfer_qty: true,
+        product_label: true,
 
         supplier_distributor: {
           select: {
@@ -289,20 +290,18 @@ export class DayReportRepository {
     });
   }
 
-  async getCashSettlementData(paperId: number) {
-    return this.prisma.order_sheet.findMany({
+  async getCashSettlementData(
+    paperId: number,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.order_sheet.findMany({
       where: {
         order_paper_id: paperId,
       },
       select: {
         id: true,
 
-        master_group: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
+        group_name: true,
 
         client_collection: {
           select: {
@@ -340,8 +339,11 @@ export class DayReportRepository {
     });
   }
 
-  async getDirectCollectionsData(paperId: number) {
-    return this.prisma.cash_direct_collection.findMany({
+  async getDirectCollectionsData(
+    paperId: number,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.cash_direct_collection.findMany({
       where: {
         order_paper_id: paperId,
       },
@@ -368,8 +370,11 @@ export class DayReportRepository {
     });
   }
 
-  async getBankDepositsData(paperId: number) {
-    return this.prisma.cash_bank_deposit.findMany({
+  async getBankDepositsData(
+    paperId: number,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.cash_bank_deposit.findMany({
       where: {
         order_paper_id: paperId,
       },
@@ -396,8 +401,11 @@ export class DayReportRepository {
     });
   }
 
-  async getPurchaseAllocationData(paperId: number) {
-    return this.prisma.vehicle_allocation.findMany({
+  async getPurchaseAllocationData(
+    paperId: number,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.vehicle_allocation.findMany({
       where: {
         vehicle_allocation_paper: {
           order_paper_id: paperId,

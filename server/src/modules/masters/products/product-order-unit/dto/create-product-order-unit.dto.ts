@@ -1,24 +1,24 @@
-import { Type } from 'class-transformer';
+import { Transform } from 'class-transformer';
 
-import { IsEnum, IsInt, IsNumber, Max, Min } from 'class-validator';
+import { IsEnum, IsInt, Min } from 'class-validator';
 
 import { PricingUnit } from '../../../../../generated/prisma/client.js';
+import { DecimalNumber } from '../../../../../common/dto/decimal-number.decorator.js';
+import { strictNumber } from '../../../../../common/dto/strict-number.transform.js';
 
 export class CreateProductOrderUnitDto {
-  @Type(() => Number)
+  @Transform(strictNumber)
   @IsInt()
   @Min(1)
   order_unit_type_id!: number;
 
-  @Type(() => Number)
+  @Transform(strictNumber)
   @IsInt()
   @Min(1)
   units_per_order_unit!: number;
 
-  @Type(() => Number)
-  @IsNumber({ maxDecimalPlaces: 3 })
-  @Min(0.001)
-  @Max(9999999.999)
+  @Transform(strictNumber)
+  @DecimalNumber({ min: 0.001, max: 9999999.999, decimals: 3 })
   pricing_quantity!: number;
 
   @IsEnum(PricingUnit)

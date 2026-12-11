@@ -1,9 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import {
-  Decimal,
-  toDecimal,
-  toMoney,
-} from '../../../../common/utils/money.util.js';
+import { calculateLineBilling } from '../../../../common/utils/line-billing.util.js';
 
 export interface FinalBillingResult {
   gstAmount: number;
@@ -11,52 +7,26 @@ export interface FinalBillingResult {
   finalBillAmount: number;
 }
 
+// PG-1: the sale rate is always a basic (GST-exclusive) rate. There is no
+// inclusive/exclusive switch any more; see PRICING_AND_GST_BUSINESS_DECISION.md.
 @Injectable()
 export class FinalBillingService {
   calculate(
     deliveredQty: number,
     sellingRate: number,
     gstPercentage: number,
-    gstInclusive: boolean,
     pricingQuantity: number,
   ): FinalBillingResult {
-    const billedQuantity = toDecimal(deliveredQty)
-      .toDecimalPlaces(2, Decimal.ROUND_HALF_UP)
-      .times(toDecimal(pricingQuantity));
-    const rate = toDecimal(sellingRate);
-    const gstPct = toDecimal(gstPercentage);
-
-    let taxableAmount: Decimal;
-    // const gstAmount: Decimal;
-    let finalBillAmount: Decimal;
-
-    if (gstInclusive) {
-      finalBillAmount = billedQuantity.times(rate);
-      taxableAmount = finalBillAmount.dividedBy(
-        new Decimal(1).plus(gstPct.dividedBy(100)),
-      );
-
-      const roundedFinal = toMoney(finalBillAmount);
-      const roundedTaxable = toMoney(taxableAmount);
-
-      return {
-        taxableAmount: roundedTaxable,
-        gstAmount: Number((roundedFinal - roundedTaxable).toFixed(2)),
-        finalBillAmount: roundedFinal,
-      };
-    }
-
-    taxableAmount = billedQuantity.times(rate);
-    const gstAmount = taxableAmount.times(gstPct.dividedBy(100));
-    finalBillAmount = taxableAmount.plus(gstAmount);
-
-    const roundedTaxable = toMoney(taxableAmount);
-    const roundedFinal = toMoney(finalBillAmount);
-
+    const r = calculateLineBilling(
+      deliveredQty,
+      pricingQuantity,
+      sellingRate,
+      gstPercentage,
+    );
     return {
-      taxableAmount: roundedTaxable,
-      gstAmount: Number((roundedFinal - roundedTaxable).toFixed(2)),
-      finalBillAmount: roundedFinal,
+      taxableAmount: r.taxableAmount,
+      gstAmount: r.gstAmount,
+      finalBillAmount: r.totalAmount,
     };
   }
 }

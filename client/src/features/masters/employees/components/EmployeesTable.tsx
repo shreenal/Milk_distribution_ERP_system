@@ -1,13 +1,9 @@
-import { Edit, Trash2 } from "lucide-react";
-
-import { Badge } from "@/shared/components/ui/badge";
-import { Button } from "@/shared/components/ui/button";
-
 import {
   MasterTable,
   MasterTableRow,
   MasterTableCell,
   MasterTableActions,
+  MasterStatusBadge,
 } from "../../shared/components";
 
 import type { Employee } from "../types/employees.types";
@@ -40,11 +36,8 @@ export function EmployeesTable({
           label: "Status",
           align: "center",
         },
-        {
-          label: "Actions",
-          align: "center",
-        },
       ]}
+      hasActions
       empty={employees.length === 0}
       emptyMessage="No employees found"
     >
@@ -54,44 +47,19 @@ export function EmployeesTable({
             {employee.name}
           </MasterTableCell>
 
-          <MasterTableCell>
-            {employee.contact ?? "—"}
-          </MasterTableCell>
+          <MasterTableCell>{employee.contact ?? "—"}</MasterTableCell>
 
           <MasterTableCell align="center">
-            <Badge
-              variant={
-                employee.is_active
-                  ? "default"
-                  : "secondary"
-              }
-            >
-              {employee.is_active
-                ? "Active"
-                : "Inactive"}
-            </Badge>
+            <MasterStatusBadge active={employee.is_active} />
           </MasterTableCell>
 
-          <MasterTableActions>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title="Edit employee"
-              onClick={() => onEdit(employee.id)}
-            >
-              <Edit className="size-4" />
-            </Button>
-
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title="Delete employee"
-              onClick={() => onDelete(employee.id)}
-              disabled={isDeleting}
-            >
-              <Trash2 className="size-4" />
-            </Button>
-          </MasterTableActions>
+          <MasterTableActions
+            entity="employee"
+            name={employee.name}
+            onEdit={() => onEdit(employee.id)}
+            onDelete={() => onDelete(employee.id)}
+            isDeleting={isDeleting}
+          />
         </MasterTableRow>
       ))}
     </MasterTable>

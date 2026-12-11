@@ -186,7 +186,7 @@ describe('DY-80 to DY-86 Purchase-driven recalculation', () => {
     expect(await forwardJobs(ctx, s.paperId)).toHaveLength(0);
   });
 
-  it('DY-85: NIGHT_SUBMITTED paper, Purchase correction: current paper only; later papers are not touched or checked', async () => {
+  it('DY-85: NIGHT_SUBMITTED paper, Purchase correction: later papers are checked too, so a conflict is 409 and nothing is written', async () => {
     const s = await purchaseTrayScene('NIGHT_SUBMITTED');
     expect((await purchaseQty(s, 10)).status).toBe(200);
     const later = await ctx.world.newSheet({
@@ -198,9 +198,12 @@ describe('DY-80 to DY-86 Purchase-driven recalculation', () => {
       returned: 10,
     });
     const laterBefore = JSON.stringify(await dairyRows(ctx, later.paperId));
+    const currentBefore = JSON.stringify(await dairyRows(ctx, s.paperId));
 
     const r = await purchaseQty(s, 5);
-    expect(r.status, text(r)).toBe(200);
+    expect(r.status, text(r)).toBe(409);
+    expect(r.body.message).toBe(DT_DISCREPANCY);
+    expect(JSON.stringify(await dairyRows(ctx, s.paperId))).toBe(currentBefore);
     expect(JSON.stringify(await dairyRows(ctx, later.paperId))).toBe(
       laterBefore,
     );
@@ -258,14 +261,15 @@ describe('DY-90 and DY-91 saves on REOPENED and NIGHT_SUBMITTED papers', () => {
     expect(jobs[0].status).toBe('PENDING');
   });
 
-  it('DY-91: a NIGHT_SUBMITTED save does no forward check and queues nothing', async () => {
+  it('DY-91: a NIGHT_SUBMITTED save that would leave a later paper above its balance is 409 and queues nothing', async () => {
     const { a } = await withLaterReturn('NIGHT_SUBMITTED', 10);
-    const r = await dt.save(
-      a.paperId,
-      [re(a.v, a.trayTypeId, 1)],
-      await a.token(),
-    );
-    expect(r.status, text(r)).toBe(200);
+    const before = JSON.stringify(await dairyRows(ctx, a.paperId));
+    const token = await a.token();
+    const r = await dt.save(a.paperId, [re(a.v, a.trayTypeId, 1)], token);
+    expect(r.status, text(r)).toBe(409);
+    expect(r.body.message).toBe(DT_DISCREPANCY);
+    expect(JSON.stringify(await dairyRows(ctx, a.paperId))).toBe(before);
+    expect(await a.token()).toBe(token);
     expect(await forwardJobs(ctx, a.paperId)).toHaveLength(0);
   });
 });

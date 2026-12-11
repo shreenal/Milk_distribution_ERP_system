@@ -2,6 +2,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { distributorsApi } from "../api/distributors.api";
 import type { UpdateDistributorRequest } from "../types/distributors.types";
+import { getApiErrorMessage } from "@/shared/api/error";
+import { toast } from "@/shared/components/ui/toast";
 
 export function useUpdateDistributor(id: number | null) {
   const queryClient = useQueryClient();
@@ -15,17 +17,29 @@ export function useUpdateDistributor(id: number | null) {
       return distributorsApi.update(id, data);
     },
 
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: ["distributors"],
+    // The ["distributors"] prefix also covers ["distributors", id].
+    onSuccess: (distributor) => {
+      toast.add({
+        type: "success",
+        title: "Distributor updated",
+        description: `"${distributor.name}" was saved.`,
       });
 
-      queryClient.invalidateQueries({
-        queryKey: ["distributors", id],
-      });
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["distributors"] }),
+        queryClient.invalidateQueries({ queryKey: ["distributors-active"] }),
+        // Product configuration embeds distributor names.
+        queryClient.invalidateQueries({ queryKey: ["product-configuration"] }),
+        queryClient.invalidateQueries({ queryKey: ["clients"] }),
+        queryClient.invalidateQueries({ queryKey: ["client-categories"] }),
+      ]);
+    },
 
-      queryClient.invalidateQueries({
-        queryKey: ["distributors-active"],
+    onError: (error) => {
+      toast.add({
+        type: "error",
+        title: "Could not update distributor",
+        description: getApiErrorMessage(error, "Failed to update distributor."),
       });
     },
   });

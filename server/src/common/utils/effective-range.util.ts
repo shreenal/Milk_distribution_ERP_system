@@ -1,31 +1,19 @@
-const startOfUtcDay = (d: Date) =>
-  Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
-
-const endOfUtcDay = (d: Date) =>
-  Date.UTC(
-    d.getUTCFullYear(),
-    d.getUTCMonth(),
-    d.getUTCDate(),
-    23,
-    59,
-    59,
-    999,
-  );
+import { istDayBoundsUtc } from '../../modules/transactions/paper/paper-date.util.js';
 
 /**
- * True if the range overlaps the UTC calendar day of `asOf`.
- * effective_to === null means open-ended; effective_to is inclusive of its day.
+ * True if the range is effective on the IST calendar day named by
+ * `calendarDate` (a UTC-midnight Date, like a sale date). Same rule as Orders
+ * OD-9.1 and Purchase PD-26. effective_to === null means open-ended;
+ * effective_to is inclusive of its day.
  */
 export function isEffectiveOn(
   range: { effective_from: Date; effective_to: Date | null },
-  asOf: Date,
+  calendarDate: Date,
 ): boolean {
-  if (range.effective_from.getTime() > endOfUtcDay(asOf)) return false;
-  if (
-    range.effective_to !== null &&
-    range.effective_to.getTime() < startOfUtcDay(asOf)
-  ) {
-    return false;
-  }
-  return true;
+  const { start, end } = istDayBoundsUtc(calendarDate);
+  if (range.effective_from.getTime() >= end.getTime()) return false;
+  return (
+    range.effective_to === null ||
+    range.effective_to.getTime() >= start.getTime()
+  );
 }

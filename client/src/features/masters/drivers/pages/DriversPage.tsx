@@ -2,41 +2,48 @@ import { useState } from "react";
 
 import { DriversTable } from "../components/DriversTable";
 import { DriverModal } from "../components/DriverModal";
-
 import { useDrivers } from "../queries/useDrivers";
-
 import { useCreateDriver } from "../mutations/useCreateDriver";
 import { useUpdateDriver } from "../mutations/useUpdateDriver";
 import { useDeleteDriver } from "../mutations/useDeleteDriver";
-import { Plus } from "lucide-react";
 
-import { Button } from "@/shared/components/ui/button";
-import { MasterPageHeader } from "../../shared/components/MasterPageHeader";
-
-import type {
-  CreateDriverRequest,
-  UpdateDriverRequest,
-} from "../types/drivers.types";
+import type { CreateDriverRequest, Driver } from "../types/drivers.types";
+import {
+  MasterAddButton,
+  MasterConfirmDialog,
+  MasterPageHeader,
+  MasterPageState,
+} from "../../shared/components";
 
 export default function DriversPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingDriverId, setEditingDriverId] =
-    useState<number | null>(null);
+  const [editingDriverId, setEditingDriverId] = useState<number | null>(null);
+  const [driverToDelete, setDriverToDelete] = useState<Driver | null>(null);
 
   const {
-    data: drivers = [],
+    data: drivers,
     isLoading,
     isError,
+    isFetching,
+    error,
+    refetch,
   } = useDrivers();
 
   const createDriver = useCreateDriver();
   const updateDriver = useUpdateDriver();
   const deleteDriver = useDeleteDriver();
 
+  const driverList = drivers ?? [];
+
   const editingDriver =
-    drivers.find(
-      (driver) => driver.id === editingDriverId,
-    ) ?? null;
+    driverList.find((driver) => driver.id === editingDriverId) ?? null;
+
+  // If the driver being edited disappears (e.g. deleted elsewhere), close the
+  // dialog instead of silently switching it to "Add" mode.
+  const isModalVisible =
+    isModalOpen && (editingDriverId === null || editingDriver !== null);
+
+  const isSubmitting = createDriver.isPending || updateDriver.isPending;
 
   const handleAdd = () => {
     setEditingDriverId(null);
@@ -48,46 +55,54 @@ export default function DriversPage() {
     setIsModalOpen(true);
   };
 
+  const closeModal = () => {
+    setIsModalOpen(false);
+    setEditingDriverId(null);
+  };
+
   const handleCloseModal = () => {
-    if (
-      createDriver.isPending ||
-      updateDriver.isPending
-    ) {
+    if (isSubmitting) {
       return;
     }
 
-    setIsModalOpen(false);
-    setEditingDriverId(null);
+    closeModal();
   };
 
-  const handleSubmit = async (
-    data: CreateDriverRequest | UpdateDriverRequest,
-  ) => {
-    if (editingDriverId === null) {
-      await createDriver.mutateAsync(
-        data as CreateDriverRequest,
-      );
-    } else {
-      await updateDriver.mutateAsync({
-        id: editingDriverId,
-        data: data as UpdateDriverRequest,
-      });
-    }
-
-    setIsModalOpen(false);
-    setEditingDriverId(null);
-  };
-
-  const handleDelete = async (id: number) => {
-    if (
-      !confirm(
-        "Are you sure you want to delete this driver?",
-      )
-    ) {
+  const handleSubmit = async (data: CreateDriverRequest) => {
+    try {
+      if (editingDriverId === null) {
+        await createDriver.mutateAsync(data);
+      } else {
+        await updateDriver.mutateAsync({
+          id: editingDriverId,
+          data,
+        });
+      }
+    } catch {
+      // The mutation hook already showed the error; keep the modal open so
+      // the user's input is not lost.
       return;
     }
 
-    await deleteDriver.mutateAsync(id);
+    closeModal();
+  };
+
+  const handleDelete = (id: number) => {
+    setDriverToDelete(driverList.find((driver) => driver.id === id) ?? null);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!driverToDelete) {
+      return;
+    }
+
+    try {
+      await deleteDriver.mutateAsync(driverToDelete.id);
+    } catch {
+      // Error toast is shown by the mutation hook.
+    } finally {
+      setDriverToDelete(null);
+    }
   };
 
   return (
@@ -95,40 +110,66 @@ export default function DriversPage() {
       <MasterPageHeader
         title="Drivers"
         description="Manage driver master data."
-        action={
-          <Button onClick={handleAdd}>
-            <Plus className="mr-2 size-4" />
-            Add Driver
-          </Button>
-        }
+        // action={
+        //   <Button onClick={handleAdd}>
+        //     <Plus className="mr-2 size-4" />
+        //     Add Driver
+        //   </Button>
+        // }
+        action={<MasterAddButton label="Add Driver" onClick={handleAdd} />}
       />
 
-      {isLoading ? (
+      {/* {isLoading ? (
         <div className="p-6 text-center text-muted-foreground">
           Loading drivers...
         </div>
-      ) : isError ? (
-        <div className="p-6 text-center text-destructive">
-          Failed to load drivers.
+      ) : isError && !drivers ? (
+        <div className="space-y-3 p-6 text-center">
+          <p className="text-destructive">
+            {getApiErrorMessage(error, "Failed to load drivers.")}
+          </p>
+
+          <Button
+            variant="outline"
+            onClick={() => refetch()}
+            disabled={isFetching}
+          >
+            Retry
+          </Button>
         </div>
-      ) : (
+      ) : ( */}
+      <MasterPageState
+        isLoading={isLoading}
+        isError={isError && !drivers}
+        error={error}
+        loadingMessage="Loading drivers..."
+        errorMessage="Failed to load drivers."
+        onRetry={() => refetch()}
+        isRetrying={isFetching}
+      >
         <DriversTable
-          drivers={drivers}
+          drivers={driverList}
           onEdit={handleEdit}
           onDelete={handleDelete}
           isDeleting={deleteDriver.isPending}
         />
-      )}
+      </MasterPageState>
 
       <DriverModal
-        open={isModalOpen}
+        open={isModalVisible}
         driver={editingDriver}
-        isSubmitting={
-          createDriver.isPending ||
-          updateDriver.isPending
-        }
+        isSubmitting={isSubmitting}
         onClose={handleCloseModal}
         onSubmit={handleSubmit}
+      />
+
+      <MasterConfirmDialog
+        open={driverToDelete !== null}
+        title="Delete driver"
+        description={`Delete "${driverToDelete?.name ?? ""}"? This cannot be undone.`}
+        isPending={deleteDriver.isPending}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setDriverToDelete(null)}
       />
     </div>
   );

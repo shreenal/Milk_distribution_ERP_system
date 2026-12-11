@@ -105,6 +105,7 @@ export type PurchaseRateDefault = {
   productId: number;
   // PD-48: a missing rate or configuration is reported per cell, not thrown.
   purchaseRate: number | null;
+  gstPercentage?: number | null;
   pricingQuantity: number | null;
   deliverySession: DeliverySession;
   rateStatus: PurchaseRateStatus;

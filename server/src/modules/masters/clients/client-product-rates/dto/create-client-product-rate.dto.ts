@@ -1,12 +1,5 @@
-import {
-  IsBoolean,
-  IsDateString,
-  IsInt,
-  IsOptional,
-  IsNumber,
-  Max,
-  Min,
-} from 'class-validator';
+import { IsBoolean, IsDateString, IsInt, IsOptional } from 'class-validator';
+import { DecimalNumber } from '../../../../../common/dto/decimal-number.decorator.js';
 
 export class CreateClientProductRateDto {
   @IsInt()
@@ -15,11 +8,7 @@ export class CreateClientProductRateDto {
   @IsInt()
   product_link_id!: number;
 
-  @IsNumber({
-    maxDecimalPlaces: 2,
-  })
-  @Min(0)
-  @Max(99999999.99)
+  @DecimalNumber({ min: 0, max: 99999999.99, decimals: 2 })
   selling_rate!: number;
 
   @IsOptional()

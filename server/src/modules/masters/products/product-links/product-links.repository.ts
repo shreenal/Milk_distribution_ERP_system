@@ -1,10 +1,13 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '../../../../generated/prisma/client.js';
-
 import { PrismaService } from '../../../../prisma/prisma.service.js';
 
 import { CreateProductLinksDto } from './dto/create-product-links.dto.js';
 import { UpdateProductLinksDto } from './dto/update-product-links.dto.js';
+import {
+  OrderPaperStatus,
+  Prisma,
+} from '../../../../generated/prisma/client.js';
+import { PrismaOrTransaction } from '../../../../types/transaction.types.js';
 
 const productLinkInclude = {
   distributor: true,
@@ -36,8 +39,8 @@ export class ProductLinksRepository {
     });
   }
 
-  findById(id: number) {
-    return this.prisma.master_product_link.findUnique({
+  findById(id: number, db: PrismaOrTransaction = this.prisma) {
+    return db.master_product_link.findUnique({
       where: { id },
       include: productLinkInclude,
     });
@@ -73,8 +76,12 @@ export class ProductLinksRepository {
     });
   }
 
-  update(id: number, dto: UpdateProductLinksDto) {
-    return this.prisma.master_product_link.update({
+  update(
+    id: number,
+    dto: UpdateProductLinksDto,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.master_product_link.update({
       where: { id },
       data: dto,
       include: productLinkInclude,
@@ -85,5 +92,32 @@ export class ProductLinksRepository {
     return this.prisma.master_product_link.delete({
       where: { id },
     });
+  }
+
+  // Lines, allocations and purchases frozen to this link on papers that are not FINALIZED.
+  async countOpenUsage(
+    link: { id: number; distributor_id: number; product_id: number },
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    const open = { status: { not: OrderPaperStatus.FINALIZED } };
+    const counts = await Promise.all([
+      db.order_sheet_items.count({
+        where: { product_link_id: link.id, order_sheet: { order_paper: open } },
+      }),
+      db.purchase_entry.count({
+        where: {
+          product_link_id: link.id,
+          purchase_paper: { order_paper: open },
+        },
+      }),
+      db.vehicle_allocation.count({
+        where: {
+          distributor_id: link.distributor_id,
+          product_id: link.product_id,
+          vehicle_allocation_paper: { order_paper: open },
+        },
+      }),
+    ]);
+    return counts.reduce((sum, n) => sum + n, 0);
   }
 }

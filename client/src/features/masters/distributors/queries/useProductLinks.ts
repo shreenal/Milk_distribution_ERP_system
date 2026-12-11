@@ -20,9 +20,7 @@ export function useDistributorProductLinksActive() {
   });
 }
 
-export function useDistributorProductLinkById(
-  id: number | null,
-) {
+export function useDistributorProductLinkById(id: number | null) {
   return useQuery({
     queryKey: ["distributor-product-links", id],
     queryFn: () => distributorProductLinksApi.getById(id!),

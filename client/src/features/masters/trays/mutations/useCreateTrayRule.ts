@@ -2,17 +2,34 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { TrayRulesApi } from "../api/tray-rules.api";
 import type { CreateTrayRuleRequest } from "../types/trays.types";
+import { getApiErrorMessage } from "@/shared/api/error";
+import { toast } from "@/shared/components/ui/toast";
 
 export function useCreateTrayRule() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (data: CreateTrayRuleRequest) =>
-      TrayRulesApi.create(data),
+    mutationFn: (data: CreateTrayRuleRequest) => TrayRulesApi.create(data),
 
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: ["tray-rules"],
+    // Returning the promise keeps the mutation pending until the lists are
+    // refreshed, so dialogs close onto up-to-date data.
+    onSuccess: (_) => {
+      toast.add({
+        type: "success",
+        title: "Tray rule added",
+      });
+
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["tray-rules"] }),
+        queryClient.invalidateQueries({ queryKey: ["product-configuration"] }),
+      ]);
+    },
+
+    onError: (error) => {
+      toast.add({
+        type: "error",
+        title: "Could not add tray rule",
+        description: getApiErrorMessage(error, "Failed to add tray rule."),
       });
     },
   });

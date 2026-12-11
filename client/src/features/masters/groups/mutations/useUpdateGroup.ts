@@ -1,30 +1,35 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+
 import { groupsApi } from "../api/groups.api";
 import type { UpdateGroupInput } from "../types/groups.types";
+import { getApiErrorMessage } from "@/shared/api/error";
+import { toast } from "@/shared/components/ui/toast";
 
 export function useUpdateGroup() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({
-      id,
-      data,
-    }: {
-      id: number;
-      data: UpdateGroupInput;
-    }) => groupsApi.update(id, data),
+    mutationFn: ({ id, data }: { id: number; data: UpdateGroupInput }) =>
+      groupsApi.update(id, data),
 
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({
-        queryKey: ["groups"],
+    onSuccess: (group) => {
+      toast.add({
+        type: "success",
+        title: "Group updated",
+        description: `"${group.name}" was saved.`,
       });
 
-      queryClient.invalidateQueries({
-        queryKey: ["groups-active"],
-      });
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["groups"] }),
+        queryClient.invalidateQueries({ queryKey: ["clients"] }),
+      ]);
+    },
 
-      queryClient.invalidateQueries({
-        queryKey: ["groups", variables.id],
+    onError: (error) => {
+      toast.add({
+        type: "error",
+        title: "Could not update group",
+        description: getApiErrorMessage(error, "Failed to update group."),
       });
     },
   });

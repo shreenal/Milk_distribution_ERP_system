@@ -40,10 +40,7 @@ export const distributorProductRatesApi = {
     return response.data;
   },
 
-  async update(
-    id: number,
-    data: UpdateDistributorProductRateRequest,
-  ) {
+  async update(id: number, data: UpdateDistributorProductRateRequest) {
     const response = await http.patch<DistributorProductRate>(
       `/api/distributor-product-rates/${id}`,
       data,

@@ -1,12 +1,6 @@
-import { useMemo, useState } from "react";
-
+import { useState, useMemo } from "react";
 import { ProductGroupsTable } from "../components/ProductGroupsTable";
 import { ProductGroupModal } from "../components/ProductGroupModal";
-import { Plus } from "lucide-react";
-
-import { Button } from "@/shared/components/ui/button";
-
-import { MasterPageHeader } from "../../shared/components/MasterPageHeader";
 import { MasterSearch } from "../../shared/components/MasterSearch";
 
 import { useProductGroups } from "../queries/useProductGroups";
@@ -16,101 +10,109 @@ import { useUpdateProductGroup } from "../mutations/useUpdateProductGroup";
 import { useDeleteProductGroup } from "../mutations/useDeleteProductGroup";
 
 import type {
+  ProductGroup,
   CreateProductGroupRequest,
-  UpdateProductGroupRequest,
 } from "../types/product-groups.types";
+import {
+  MasterAddButton,
+  MasterConfirmDialog,
+  MasterPageHeader,
+  MasterPageState,
+} from "../../shared/components";
 
 export default function ProductGroupsPage() {
   const [search, setSearch] = useState("");
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingProductGroupId, setEditingProductGroupId] =
-    useState<number | null>(null);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [itemToDelete, setItemToDelete] = useState<ProductGroup | null>(null);
 
-  const {
-    data: productGroups = [],
-    isLoading,
-    isError,
-  } = useProductGroups();
+  const { data, isLoading, isError, isFetching, error, refetch } =
+    useProductGroups();
 
-  const createProductGroup = useCreateProductGroup();
-  const updateProductGroup = useUpdateProductGroup();
-  const deleteProductGroup = useDeleteProductGroup();
+  const createItem = useCreateProductGroup();
+  const updateItem = useUpdateProductGroup();
+  const deleteItem = useDeleteProductGroup();
 
-  const filteredProductGroups = useMemo(() => {
+  const items = data ?? [];
+
+  const editingItem = items.find((item) => item.id === editingId) ?? null;
+
+  // If the record being edited disappears (e.g. deleted elsewhere), close the
+  // dialog instead of silently switching it to "Add" mode.
+  const isModalVisible =
+    isModalOpen && (editingId === null || editingItem !== null);
+
+  const isSubmitting = createItem.isPending || updateItem.isPending;
+
+  const filteredItems = useMemo(() => {
     const term = search.trim().toLowerCase();
 
     if (!term) {
-      return productGroups;
+      return items;
     }
 
-    return productGroups.filter((productGroup) =>
-      [
-        productGroup.name,
-        productGroup.category,
-      ].some((value) =>
-        String(value).toLowerCase().includes(term),
+    return items.filter((item) =>
+      [item.name, item.category].some((value) =>
+        value.toLowerCase().includes(term),
       ),
     );
-  }, [productGroups, search]);
-
-  const editingProductGroup =
-    productGroups.find(
-      (productGroup) =>
-        productGroup.id === editingProductGroupId,
-    ) ?? null;
+  }, [items, search]);
 
   const handleAdd = () => {
-    setEditingProductGroupId(null);
+    setEditingId(null);
     setIsModalOpen(true);
   };
 
   const handleEdit = (id: number) => {
-    setEditingProductGroupId(id);
+    setEditingId(id);
     setIsModalOpen(true);
   };
 
+  const closeModal = () => {
+    setIsModalOpen(false);
+    setEditingId(null);
+  };
+
   const handleCloseModal = () => {
-    if (
-      createProductGroup.isPending ||
-      updateProductGroup.isPending
-    ) {
+    if (isSubmitting) {
       return;
     }
 
-    setIsModalOpen(false);
-    setEditingProductGroupId(null);
+    closeModal();
   };
 
-  const handleSubmit = async (
-    data:
-      | CreateProductGroupRequest
-      | UpdateProductGroupRequest,
-  ) => {
-    if (editingProductGroupId === null) {
-      await createProductGroup.mutateAsync(
-        data as CreateProductGroupRequest,
-      );
-    } else {
-      await updateProductGroup.mutateAsync({
-        id: editingProductGroupId,
-        data: data as UpdateProductGroupRequest,
-      });
-    }
-
-    setIsModalOpen(false);
-    setEditingProductGroupId(null);
-  };
-
-  const handleDelete = async (id: number) => {
-    if (
-      !confirm(
-        "Are you sure you want to delete this product group?",
-      )
-    ) {
+  const handleSubmit = async (data: CreateProductGroupRequest) => {
+    try {
+      if (editingId === null) {
+        await createItem.mutateAsync(data);
+      } else {
+        await updateItem.mutateAsync({ id: editingId, data });
+      }
+    } catch {
+      // The mutation hook already showed the error; keep the modal open so
+      // the user's input is not lost.
       return;
     }
 
-    await deleteProductGroup.mutateAsync(id);
+    closeModal();
+  };
+
+  const handleDelete = (id: number) => {
+    setItemToDelete(items.find((item) => item.id === id) ?? null);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!itemToDelete) {
+      return;
+    }
+
+    try {
+      await deleteItem.mutateAsync(itemToDelete.id);
+    } catch {
+      // Error toast is shown by the mutation hook.
+    } finally {
+      setItemToDelete(null);
+    }
   };
 
   return (
@@ -118,11 +120,14 @@ export default function ProductGroupsPage() {
       <MasterPageHeader
         title="Product Groups"
         description="Manage product group master records."
+        // action={
+        //   <Button onClick={handleAdd}>
+        //     <Plus className="mr-2 size-4" />
+        //     Add Product Group
+        //   </Button>
+        // }
         action={
-          <Button onClick={handleAdd}>
-            <Plus className="mr-2 size-4" />
-            Add Product Group
-          </Button>
+          <MasterAddButton label="Add Product Group" onClick={handleAdd} />
         }
       />
 
@@ -132,26 +137,57 @@ export default function ProductGroupsPage() {
         placeholder="Search product groups..."
       />
 
-      {isLoading ? (
+      {/* {isLoading ? (
         <div className="p-6 text-center text-muted-foreground">
           Loading product groups...
         </div>
-      ) : isError ? (
-        <div className="p-6 text-center text-destructive">
-          Failed to load product groups.
+      ) : isError && !data ? (
+        <div className="space-y-3 p-6 text-center">
+          <p className="text-destructive">
+            {getApiErrorMessage(error, "Failed to load product groups.")}
+          </p>
+
+          <Button
+            variant="outline"
+            onClick={() => refetch()}
+            disabled={isFetching}
+          >
+            Retry
+          </Button>
         </div>
-      ) : (
+      ) : ( */}
+      <MasterPageState
+        isLoading={isLoading}
+        isError={isError && !data}
+        error={error}
+        loadingMessage="Loading product groups..."
+        errorMessage="Failed to load product groups."
+        onRetry={() => refetch()}
+        isRetrying={isFetching}
+      >
         <ProductGroupsTable
-          productGroups={filteredProductGroups}
+          productGroups={filteredItems}
           onEdit={handleEdit}
           onDelete={handleDelete}
+          isDeleting={deleteItem.isPending}
         />
-      )}
+      </MasterPageState>
 
       <ProductGroupModal
-        open={isModalOpen}
+        open={isModalVisible}
+        productGroup={editingItem}
+        isSubmitting={isSubmitting}
         onClose={handleCloseModal}
-        productGroup={editingProductGroup}
+        onSubmit={handleSubmit}
+      />
+
+      <MasterConfirmDialog
+        open={itemToDelete !== null}
+        title="Delete product group"
+        description={`Delete "${itemToDelete?.name ?? ""}"? This cannot be undone. A product group used by products, tray rules or procurement rules cannot be deleted.`}
+        isPending={deleteItem.isPending}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setItemToDelete(null)}
       />
     </div>
   );

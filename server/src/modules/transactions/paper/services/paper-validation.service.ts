@@ -33,6 +33,23 @@ export type PaperAction = 'SUBMIT_NIGHT' | 'SUBMIT_MORNING' | 'FINALIZE';
 // parse message text.
 export type PaperRequiredAction = 'SIGN_OFF_ZERO_ALLOCATION';
 
+// PA-19.6: which part of the day a problem belongs to, as data.
+export type PaperModule =
+  | 'PAPER'
+  | 'ORDERS'
+  | 'COLLECTIONS'
+  | 'VEHICLE_ALLOCATION'
+  | 'PURCHASE'
+  | 'DAIRY_TRAYS'
+  | 'DISTRIBUTOR_TRANSFER'
+  | 'CASH_SETTLEMENT';
+
+export type PaperProblemItem = {
+  module: PaperModule;
+  sheetId: number | null;
+  route: string | null;
+  message: string;
+};
 // PA-19.5: shown in DRAFT readiness only. The sign-off cannot be recorded in
 // DRAFT (PD-66), and a MORNING allocation may still be saved, so it is a
 // warning and never a problem.
@@ -46,6 +63,7 @@ export type PaperReadiness = {
   action: PaperAction | null;
   ready: boolean;
   problems: string[];
+  problemItems: PaperProblemItem[]; // same order and length as problems
   warnings: string[];
   requiredActions: PaperRequiredAction[];
 };
@@ -74,9 +92,11 @@ export class PaperValidationService {
   // ---------------------------------------------------------------------
 
   private async collect(
-    failures: string[],
+    failures: PaperProblemItem[],
+    module: PaperModule,
     check: () => Promise<unknown>,
     prefix = '',
+    sheet?: PaperSheet,
   ): Promise<void> {
     try {
       await check();
@@ -85,7 +105,12 @@ export class PaperValidationService {
         throw error;
       }
       for (const detail of this.describeFailure(error)) {
-        failures.push(prefix + detail);
+        failures.push({
+          module,
+          sheetId: sheet?.id ?? null,
+          route: sheet?.master_group.name ?? null,
+          message: prefix + detail,
+        });
       }
     }
   }
@@ -106,6 +131,25 @@ export class PaperValidationService {
 
   private unique(items: string[]): string[] {
     return [...new Set(items)];
+  }
+
+  private messages(items: PaperProblemItem[]): string[] {
+    return items.map((item) => item.message);
+  }
+
+  // Same rule as `unique` for the strings: a duplicate message is listed once
+  // (the first one wins), so problemItems stays aligned with problems.
+  private uniqueItems(items: PaperProblemItem[]): PaperProblemItem[] {
+    const seen = new Set<string>();
+    return items.filter((item) => {
+      if (seen.has(item.message)) return false;
+      seen.add(item.message);
+      return true;
+    });
+  }
+
+  private paperProblem(message: string): PaperProblemItem {
+    return { module: 'PAPER', sheetId: null, route: null, message };
   }
 
   private throwIfAny(
@@ -178,20 +222,25 @@ export class PaperValidationService {
   private async collectNightFailures(
     paperId: number,
     db: PrismaOrTransaction,
-  ): Promise<string[]> {
+  ): Promise<PaperProblemItem[]> {
     const sheets = await this.paperRepository.getPaperSheets(paperId, db);
-    const failures: string[] = [];
+    const failures: PaperProblemItem[] = [];
 
     for (const sheet of sheets) {
       const name = sheet.master_group.name;
 
       if (!this.skipsNightOrdersCheck(sheet)) {
-        await this.collect(failures, () =>
-          this.ordersValidationService.validateNightEntriesComplete(
-            sheet.id,
-            name,
-            db,
-          ),
+        await this.collect(
+          failures,
+          'ORDERS',
+          () =>
+            this.ordersValidationService.validateNightEntriesComplete(
+              sheet.id,
+              name,
+              db,
+            ),
+          '',
+          sheet,
         );
       }
 
@@ -201,16 +250,18 @@ export class PaperValidationService {
 
       await this.collect(
         failures,
+        'COLLECTIONS',
         () =>
           this.collectionsValidationService.validateNightCollections(
             sheet.id,
             db,
           ),
         `Sheet "${name}": `,
+        sheet,
       );
     }
 
-    await this.collect(failures, () =>
+    await this.collect(failures, 'VEHICLE_ALLOCATION', () =>
       this.vehicleAllocationValidationService.validateVehicleAllocationsForNightSubmit(
         paperId,
         db,
@@ -231,7 +282,7 @@ export class PaperValidationService {
 
     this.throwIfAny(
       ERROR_MESSAGES.NIGHT_NOT_READY,
-      await this.collectNightFailures(paperId, db),
+      this.messages(await this.collectNightFailures(paperId, db)),
     );
 
     return paper;
@@ -244,8 +295,8 @@ export class PaperValidationService {
   private async collectMorningFailures(
     paperId: number,
     db: PrismaOrTransaction,
-  ): Promise<string[]> {
-    const failures: string[] = [];
+  ): Promise<PaperProblemItem[]> {
+    const failures: PaperProblemItem[] = [];
     await this.runCompletionValidations(paperId, db, failures, {
       includeVehicleAllocation: true,
       includeCashSettlement: true,
@@ -282,7 +333,7 @@ export class PaperValidationService {
 
     this.throwIfAny(
       ERROR_MESSAGES.MORNING_NOT_READY,
-      failures,
+      this.messages(failures),
       // PA-19.5: only worth computing when the submit is blocked.
       failures.length > 0
         ? { requiredActions: await this.collectRequiredActions(paperId, db) }
@@ -300,9 +351,10 @@ export class PaperValidationService {
    * PA-8.2 / PA-8.4: the nearest earlier paper must be FINALIZED and must not
    * have a FAILED propagation. Returns the blocking message, or null.
    */
-  private async getPreviousPaperBlock(
+  // Public since PA-5.10: screens read it as `blockedBy`.
+  async getPreviousPaperBlock(
     saleDate: Date,
-    db: PrismaOrTransaction,
+    db?: PrismaOrTransaction,
   ): Promise<string | null> {
     const previous = await this.paperRepository.findPreviousPaper(saleDate, db);
 
@@ -349,8 +401,8 @@ export class PaperValidationService {
   private async collectFinalizeChecks(
     paper: PaperWithSheets,
     db: PrismaOrTransaction,
-  ): Promise<{ failures: string[]; warnings: string[] }> {
-    const failures: string[] = [];
+  ): Promise<{ failures: PaperProblemItem[]; warnings: string[] }> {
+    const failures: PaperProblemItem[] = [];
     const warnings: string[] = [];
     const reopened = paper.status === OrderPaperStatus.REOPENED;
 
@@ -364,7 +416,7 @@ export class PaperValidationService {
       // transfer rule is reported here with every other problem instead of as
       // a lone error from the transfer step. (Already part of the completion
       // checks for a REOPENED paper.)
-      await this.collect(failures, () =>
+      await this.collect(failures, 'DISTRIBUTOR_TRANSFER', () =>
         this.distributorTransferValidationService.validateGenerationReadiness(
           paper.id,
           db,
@@ -377,12 +429,14 @@ export class PaperValidationService {
     for (const sheet of sheets) {
       await this.collect(
         failures,
+        'COLLECTIONS',
         () =>
           this.collectionsValidationService.validateAdminCollections(
             sheet.id,
             db,
           ),
         `Sheet "${sheet.master_group.name}": `,
+        sheet,
       );
     }
 
@@ -415,8 +469,16 @@ export class PaperValidationService {
   async validateFinalizeReadiness(
     paperId: number,
     db: PrismaOrTransaction,
+    expectedStatus?: OrderPaperStatus,
   ): Promise<{ paper: PaperWithSheets; warnings: string[] }> {
     const paper = await this.findPaperOrThrow(paperId, db);
+
+    // PA-11.8
+    if (expectedStatus !== undefined && paper.status !== expectedStatus) {
+      throw new ConflictException(
+        ERROR_MESSAGES.EXPECTED_STATUS_MISMATCH(expectedStatus, paper.status),
+      );
+    }
 
     if (paper.status === OrderPaperStatus.FINALIZED) {
       throw new ConflictException(ERROR_MESSAGES.ALREADY_FINALIZED);
@@ -445,7 +507,7 @@ export class PaperValidationService {
     }
 
     const { failures, warnings } = await this.collectFinalizeChecks(paper, db);
-    this.throwIfAny(ERROR_MESSAGES.FINALIZE_NOT_READY, failures);
+    this.throwIfAny(ERROR_MESSAGES.FINALIZE_NOT_READY, this.messages(failures));
 
     return { paper, warnings };
   }
@@ -462,17 +524,18 @@ export class PaperValidationService {
 
     const result = (
       action: PaperAction | null,
-      problems: string[],
+      items: PaperProblemItem[],
       warnings: string[] = [],
       requiredActions: PaperRequiredAction[] = [],
     ): PaperReadiness => {
-      const unique = this.unique(problems);
+      const problemItems = this.uniqueItems(items);
       return {
         paperId: paper.id,
         status: paper.status,
         action,
-        ready: action !== null && unique.length === 0,
-        problems: unique,
+        ready: action !== null && problemItems.length === 0,
+        problems: this.messages(problemItems),
+        problemItems,
         warnings,
         requiredActions,
       };
@@ -509,7 +572,7 @@ export class PaperValidationService {
         );
         return result(
           'FINALIZE',
-          block ? [block, ...failures] : failures,
+          block ? [this.paperProblem(block), ...failures] : failures,
           warnings,
         );
       }
@@ -527,7 +590,7 @@ export class PaperValidationService {
   private async runCompletionValidations(
     paperId: number,
     db: PrismaOrTransaction,
-    failures: string[],
+    failures: PaperProblemItem[],
     options: {
       includeVehicleAllocation: boolean;
       includeCashSettlement: boolean;
@@ -541,35 +604,41 @@ export class PaperValidationService {
       if (!this.skipsMorningOrdersCheck(sheet)) {
         await this.collect(
           failures,
+          'ORDERS',
           () =>
             this.ordersValidationService.validateMorningEntriesComplete(
               sheet.id,
               db,
             ),
           prefix,
+          sheet,
         );
 
         await this.collect(
           failures,
+          'ORDERS',
           () =>
             this.ordersValidationService.validateQuantitySanity(sheet.id, db),
           prefix,
+          sheet,
         );
       }
 
       await this.collect(
         failures,
+        'COLLECTIONS',
         () =>
           this.collectionsValidationService.validateMorningCollections(
             sheet.id,
             db,
           ),
         prefix,
+        sheet,
       );
     }
 
     if (options.includeVehicleAllocation) {
-      await this.collect(failures, () =>
+      await this.collect(failures, 'VEHICLE_ALLOCATION', () =>
         this.vehicleAllocationValidationService.validateVehicleAllocationsForMorningSubmit(
           paperId,
           db,
@@ -577,15 +646,15 @@ export class PaperValidationService {
       );
     }
 
-    await this.collect(failures, () =>
+    await this.collect(failures, 'PURCHASE', () =>
       this.purchaseValidationService.validatePurchasesComplete(paperId, db),
     );
 
-    await this.collect(failures, () =>
+    await this.collect(failures, 'DAIRY_TRAYS', () =>
       this.dairyTraysValidationService.validateDairyTraysComplete(paperId, db),
     );
 
-    await this.collect(failures, () =>
+    await this.collect(failures, 'DISTRIBUTOR_TRANSFER', () =>
       this.distributorTransferValidationService.validateGenerationReadiness(
         paperId,
         db,
@@ -593,7 +662,7 @@ export class PaperValidationService {
     );
 
     if (options.includeCashSettlement) {
-      await this.collect(failures, () =>
+      await this.collect(failures, 'CASH_SETTLEMENT', () =>
         this.cashSettlementValidationService.validateMorningSubmitReadiness(
           paperId,
           db,

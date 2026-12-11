@@ -34,13 +34,20 @@ export class AuthController {
   ) {}
 
   @Post('login')
+  @HttpCode(HttpStatus.OK)
   // Per IP. Kept above a handful so several staff behind one office NAT can
   // sign in together; bcrypt cost still bounds brute-force speed.
   @Throttle({ default: { limit: 20, ttl: 60000 } })
   async login(
     @Body() dto: LoginDto,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
+    // SA-6: this route sets the refresh cookie, so it must reject a foreign
+    // Origin like refresh and logout do. A cross-site form POST does not need
+    // to read the response, so CORS alone does not stop a login CSRF.
+    this.cookies.assertTrustedOrigin(req);
+
     const { refreshToken, ...session } = await this.authService.login(
       dto.username,
       dto.password,
@@ -52,7 +59,11 @@ export class AuthController {
   }
 
   @Post('refresh')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @HttpCode(HttpStatus.OK)
+  // M-3: a refresh needs a valid 64-byte random token, so brute force is not
+  // the risk here. Staff behind one NAT whose access tokens expire together
+  // must not lock each other out.
+  @Throttle({ default: { limit: 60, ttl: 60000 } })
   async refresh(
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,

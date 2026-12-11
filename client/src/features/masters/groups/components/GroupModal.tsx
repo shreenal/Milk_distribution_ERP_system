@@ -1,230 +1,255 @@
-import { useEffect, useState } from "react";
-
-import { Button } from "@/shared/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/shared/components/ui/dialog";
+import { useState, type FormEvent } from "react";
 import { Input } from "@/shared/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/shared/components/ui/select";
 
 import type {
   CreateGroupInput,
   DeliverySession,
   Group,
-  UpdateGroupInput,
 } from "../types/groups.types";
 
-import { useCreateGroup } from "../mutations/useCreateGroup";
-import { useUpdateGroup } from "../mutations/useUpdateGroup";
 import { useActiveVehicles } from "../../vehicles/queries/useVehicles";
+import {
+  MasterActiveField,
+  MasterDataSelector,
+  MasterField,
+  MasterFormFooter,
+  MasterFormModal,
+} from "../../shared/components";
 
 interface GroupModalProps {
   open: boolean;
+  group: Group | null;
+  isSubmitting?: boolean;
   onClose: () => void;
-  group?: Group | null;
+  onSubmit: (data: CreateGroupInput) => Promise<void>;
 }
 
 export function GroupModal({
   open,
-  onClose,
   group,
+  isSubmitting = false,
+  onClose,
+  onSubmit,
 }: GroupModalProps) {
-  const isEditing = Boolean(group);
+  return (
+    // <Dialog
+    //   open={open}
+    //   onOpenChange={(value) => {
+    //     if (!value && !isSubmitting) {
+    //       onClose();
+    //     }
+    //   }}
+    // >
+    //   <DialogContent>
+    //     <DialogHeader>
+    //       <DialogTitle>{group ? "Edit Group" : "Add Group"}</DialogTitle>
+    //     </DialogHeader>
 
-  const [name, setName] = useState("");
-  const [deliverySession, setDeliverySession] =
-    useState<DeliverySession>("NIGHT");
-  const [vehicleId, setVehicleId] = useState<number | null>(
-    null,
+    //     {/* Mounted only while open, so state is initialised once per open and
+    //         background refetches cannot overwrite what the user is typing. */}
+    //     {open && (
+    //       <GroupForm
+    //         key={group?.id ?? "new"}
+    //         group={group}
+    //         isSubmitting={isSubmitting}
+    //         onClose={onClose}
+    //         onSubmit={onSubmit}
+    //       />
+    //     )}
+    //   </DialogContent>
+    // </Dialog>
+    <MasterFormModal
+      open={open}
+      title={group ? "Edit Group" : "Add Group"}
+      isSubmitting={isSubmitting}
+      onClose={onClose}
+    >
+      <GroupForm
+        key={group?.id ?? "new"}
+        group={group}
+        isSubmitting={isSubmitting}
+        onClose={onClose}
+        onSubmit={onSubmit}
+      />
+    </MasterFormModal>
   );
-  const [isActive, setIsActive] = useState(true);
+}
 
-  const createGroup = useCreateGroup();
-  const updateGroup = useUpdateGroup();
-  const {
-    data: vehicles = [],
-    isLoading: isVehiclesLoading,
-  } = useActiveVehicles();
+type GroupFormProps = Omit<GroupModalProps, "open">;
 
-  useEffect(() => {
-    if (group) {
-      setName(group.name);
-      setDeliverySession(group.delivery_session);
-      setVehicleId(group.vehicle_id ?? null);
-      setIsActive(group.is_active);
-    } else {
-      setName("");
-      setDeliverySession("NIGHT");
-      setVehicleId(null);
-      setIsActive(true);
-    }
-  }, [group, open]);
+function GroupForm({
+  group,
+  isSubmitting = false,
+  onClose,
+  onSubmit,
+}: GroupFormProps) {
+  const [name, setName] = useState(group?.name ?? "");
+  const [deliverySession, setDeliverySession] = useState<DeliverySession>(
+    group?.delivery_session ?? "NIGHT",
+  );
+  const [vehicleId, setVehicleId] = useState<number | null>(
+    group?.vehicle_id ?? null,
+  );
+  const [isActive, setIsActive] = useState(group?.is_active ?? true);
 
-  const handleSubmit = async (
-    event: React.FormEvent<HTMLFormElement>,
-  ) => {
+  const { data: vehicles = [], isLoading: isVehiclesLoading } =
+    useActiveVehicles();
+
+  const isEditing = group !== null;
+  const trimmedName = name.trim();
+
+  // Keep the group's current vehicle selectable even if it has since been
+  // deactivated; otherwise the select looks blank while the old id is kept.
+  const currentVehicle = group?.master_vehicle ?? null;
+  const vehicleOptions = [
+    ...(currentVehicle !== null &&
+    !vehicles.some((vehicle) => vehicle.id === currentVehicle.id)
+      ? [
+          {
+            id: currentVehicle.id,
+            label: `${currentVehicle.vehicle_number} (inactive)`,
+          },
+        ]
+      : []),
+    ...vehicles.map((vehicle) => ({
+      id: vehicle.id,
+      label: `${vehicle.vehicle_number}${vehicle.vehicle_name ? ` — ${vehicle.vehicle_name}` : ""}`,
+    })),
+  ];
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (!name.trim()) {
+    if (isSubmitting || !trimmedName) {
       return;
     }
 
-    if (isEditing && group) {
-      const data: UpdateGroupInput = {
-        name: name.trim(),
-        delivery_session: deliverySession,
-        vehicle_id: vehicleId,
-        is_active: isActive,
-      };
-
-      await updateGroup.mutateAsync({
-        id: group.id,
-        data,
-      });
-    } else {
-      const data: CreateGroupInput = {
-        name: name.trim(),
-        delivery_session: deliverySession,
-        vehicle_id: vehicleId,
-        is_active: isActive,
-      };
-
-      await createGroup.mutateAsync(data);
-    }
-
-    onClose();
+    await onSubmit({
+      name: trimmedName,
+      delivery_session: deliverySession,
+      vehicle_id: vehicleId,
+      is_active: isActive,
+    });
   };
 
-  const isPending =
-    createGroup.isPending || updateGroup.isPending;
-
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(value) => {
-        if (!value) {
-          onClose();
-        }
-      }}
-    >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>
-            {isEditing ? "Edit Group" : "Add Group"}
-          </DialogTitle>
-        </DialogHeader>
+    <form onSubmit={handleSubmit} className="space-y-5">
+      {/* <Field>
+        <FieldLabel htmlFor="group-name">
+          Group Name <span className="text-destructive">*</span>
+        </FieldLabel> */}
+      <MasterField label="Group Name" htmlFor="group-name" required>
+        <Input
+          id="group-name"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          placeholder="e.g. Group 1"
+          maxLength={100}
+          required
+          disabled={isSubmitting}
+        />
+      </MasterField>
 
-        <form
-          onSubmit={handleSubmit}
-          className="space-y-4"
+      {/* <Field>
+        <FieldLabel htmlFor="group-session">
+          Delivery Session
+        </FieldLabel> */}
+      <MasterField label="Delivery Session" htmlFor="group-session" required>
+        <Select
+          value={deliverySession}
+          onValueChange={(value) => {
+            if (value) {
+              setDeliverySession(value as DeliverySession);
+            }
+          }}
+          disabled={isSubmitting}
         >
-          <div className="space-y-2">
-            <label className="text-sm font-medium">
-              Group Name
-            </label>
+          <SelectTrigger id="group-session" className="w-full">
+            <SelectValue />
+          </SelectTrigger>
 
-            <Input
-              value={name}
-              onChange={(event) =>
-                setName(event.target.value)
-              }
-              placeholder="e.g. Group 1"
-              required
-            />
-          </div>
+          <SelectContent>
+            <SelectItem value="NIGHT">Night</SelectItem>
+            <SelectItem value="MORNING">Morning</SelectItem>
+          </SelectContent>
+        </Select>
+      </MasterField>
 
-          <div className="space-y-2">
-            <label className="text-sm font-medium">
-              Delivery Session
-            </label>
+      {/* <Field>
+        <FieldLabel htmlFor="group-vehicle">
+          Vehicle
+        </FieldLabel> */}
+      <MasterDataSelector
+        id="group-vehicle"
+        label="Vehicle"
+        placeholder="No vehicle assigned"
+        value={vehicleId ?? undefined}
+        onChange={(value) => setVehicleId(value ?? null)}
+        options={vehicleOptions}
+        isLoading={isVehiclesLoading}
+        disabled={isSubmitting}
+        noneLabel="No vehicle assigned"
+        getOptionLabel={(vehicle) => vehicle.label}
+        getOptionValue={(vehicle) => vehicle.id}
+      />
 
-            <select
-              value={deliverySession}
-              onChange={(event) =>
-                setDeliverySession(
-                  event.target.value as DeliverySession,
-                )
-              }
-              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-            >
-              <option value="NIGHT">Night</option>
-              <option value="MORNING">Morning</option>
-            </select>
-          </div>
-
-          <div className="space-y-2">
-            <label className="text-sm font-medium">
-              Vehicle
-            </label>
-
-            <select
-              value={vehicleId ?? ""}
-              onChange={(event) =>
-                setVehicleId(
-                  event.target.value
-                    ? Number(event.target.value)
-                    : null,
-                )
-              }
-              disabled={isVehiclesLoading || isPending}
-              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-            >
-              <option value="">
-                {isVehiclesLoading
-                  ? "Loading vehicles..."
-                  : "No vehicle assigned"}
-              </option>
-
-              {vehicles.map((vehicle) => (
-                <option
-                  key={vehicle.id}
-                  value={vehicle.id}
-                >
-                  {vehicle.vehicle_number}
-                  {vehicle.vehicle_name
-                    ? ` — ${vehicle.vehicle_name}`
-                    : ""}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={isActive}
-              onChange={(event) =>
-                setIsActive(event.target.checked)
-              }
-            />
-
+      {/* <Field orientation="horizontal">
+        <FieldContent>
+          <FieldLabel htmlFor="group-active">
             Active
-          </label>
+          </FieldLabel>
 
-          <div className="flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={onClose}
-            >
-              Cancel
-            </Button>
+          <FieldDescription>
+            Inactive groups are left out of the active list used for
+            selection.
+          </FieldDescription>
+        </FieldContent>
 
-            <Button
-              type="submit"
-              disabled={!name.trim() || isPending}
-            >
-              {isPending
-                ? "Saving..."
-                : isEditing
-                  ? "Update Group"
-                  : "Create Group"}
-            </Button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
+        <Switch
+          id="group-active"
+          checked={isActive}
+          onCheckedChange={setIsActive}
+          disabled={isSubmitting}
+        />
+      </Field> */}
+      <MasterActiveField
+        id="group-active"
+        checked={isActive}
+        onCheckedChange={setIsActive}
+        disabled={isSubmitting}
+        description="Inactive groups are left out of the active list used for selection."
+      />
+      {/* <div className="flex justify-end gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={onClose}
+          disabled={isSubmitting}
+        >
+          Cancel
+        </Button>
+
+        <Button type="submit" disabled={isSubmitting || !trimmedName}>
+          {isSubmitting
+            ? "Saving..."
+            : isEditing
+              ? "Update Group"
+              : "Create Group"}
+        </Button>
+      </div> */}
+      <MasterFormFooter
+        isSubmitting={isSubmitting}
+        canSubmit={!!trimmedName}
+        submitLabel={isEditing ? "Update Group" : "Create Group"}
+        onCancel={onClose}
+      />
+    </form>
   );
 }

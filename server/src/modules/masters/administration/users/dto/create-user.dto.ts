@@ -6,6 +6,7 @@ import {
   IsString,
   MaxLength,
   MinLength,
+  ValidateBy,
 } from 'class-validator';
 
 export class CreateUserDto {
@@ -23,7 +24,17 @@ export class CreateUserDto {
 
   @IsString()
   @MinLength(8)
-  @MaxLength(100)
+  @MaxLength(72)
+  // L-6: bcrypt silently ignores everything past 72 BYTES (multi-byte characters count more).
+  @ValidateBy({
+    name: 'passwordMaxBytes',
+    validator: {
+      validate: (v: unknown): boolean =>
+        typeof v !== 'string' || Buffer.byteLength(v, 'utf8') <= 72,
+      defaultMessage: (): string =>
+        'password must be at most 72 bytes (bcrypt limit)',
+    },
+  })
   password!: string;
 
   @IsString()

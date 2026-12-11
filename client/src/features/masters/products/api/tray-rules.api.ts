@@ -8,9 +8,7 @@ import type {
 
 export const TrayRulesApi = {
   async getAll() {
-    const response = await http.get<ProductTrayRule[]>(
-      "/api/tray-rules",
-    );
+    const response = await http.get<ProductTrayRule[]>("/api/tray-rules");
     return response.data;
   },
 
@@ -22,24 +20,16 @@ export const TrayRulesApi = {
   },
 
   async getById(id: number) {
-    const response = await http.get<ProductTrayRule>(
-      `/api/tray-rules/${id}`,
-    );
+    const response = await http.get<ProductTrayRule>(`/api/tray-rules/${id}`);
     return response.data;
   },
 
   async create(data: CreateTrayRuleRequest) {
-    const response = await http.post<ProductTrayRule>(
-      "/api/tray-rules",
-      data,
-    );
+    const response = await http.post<ProductTrayRule>("/api/tray-rules", data);
     return response.data;
   },
 
-  async update(
-    id: number,
-    data: UpdateTrayRuleRequest,
-  ) {
+  async update(id: number, data: UpdateTrayRuleRequest) {
     const response = await http.patch<ProductTrayRule>(
       `/api/tray-rules/${id}`,
       data,

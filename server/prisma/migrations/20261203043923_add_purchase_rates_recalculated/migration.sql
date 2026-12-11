@@ -1,0 +1,2 @@
+-- AlterEnum
+ALTER TYPE "PaperAuditAction" ADD VALUE 'PURCHASE_RATES_RECALCULATED';

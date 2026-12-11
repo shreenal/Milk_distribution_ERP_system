@@ -1,7 +1,7 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module.js';
 import 'dotenv/config';
-import { ValidationPipe } from '@nestjs/common';
+import { StrictParamValidationPipe } from './common/pipes/strict-param-validation.pipe.js';
 import helmet from 'helmet';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
@@ -28,7 +28,7 @@ async function bootstrap() {
   app.use(helmet());
 
   app.useGlobalPipes(
-    new ValidationPipe({
+    new StrictParamValidationPipe({
       whitelist: true,
       forbidNonWhitelisted: true,
       transform: true,
@@ -51,26 +51,33 @@ async function bootstrap() {
   app.enableCors({
     origin: allowedOrigins,
     credentials: true,
+    exposedHeaders: ['Retry-After', 'x-request-id'],
   });
 
-  const swaggerConfig = new DocumentBuilder()
-    .setTitle('Milk Distribution API')
-    .setDescription('API documentation for the Milk Distribution server')
-    .setVersion('1.0')
-    .addBearerAuth()
-    .build();
+  // M-4: API docs are off in production unless explicitly enabled.
+  if (
+    process.env.NODE_ENV !== 'production' ||
+    process.env.ENABLE_SWAGGER === 'true'
+  ) {
+    const swaggerConfig = new DocumentBuilder()
+      .setTitle('Milk Distribution API')
+      .setDescription('API documentation for the Milk Distribution server')
+      .setVersion('1.0')
+      .addBearerAuth()
+      .build();
 
-  const metadataModule = await import('./metadata.js');
-  const evaluatedMetadata = await metadataModule.default();
-  await SwaggerModule.loadPluginMetadata(() =>
-    Promise.resolve(evaluatedMetadata),
-  );
+    const metadataModule = await import('./metadata.js');
+    const evaluatedMetadata = await metadataModule.default();
+    await SwaggerModule.loadPluginMetadata(() =>
+      Promise.resolve(evaluatedMetadata),
+    );
 
-  const swaggerDocument = SwaggerModule.createDocument(app, swaggerConfig);
+    const swaggerDocument = SwaggerModule.createDocument(app, swaggerConfig);
 
-  SwaggerModule.setup('docs', app, swaggerDocument, {
-    useGlobalPrefix: true,
-  });
+    SwaggerModule.setup('docs', app, swaggerDocument, {
+      useGlobalPrefix: true,
+    });
+  }
 
   app.enableShutdownHooks();
 

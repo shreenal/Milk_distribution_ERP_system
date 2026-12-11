@@ -1,4 +1,4 @@
-import { IsBoolean, IsInt, IsOptional } from 'class-validator';
+import { IsBoolean, IsInt, IsOptional, Min } from 'class-validator';
 
 export class CreateDistributorProductPriorityDto {
   @IsInt()
@@ -11,6 +11,7 @@ export class CreateDistributorProductPriorityDto {
   distributor_id!: number;
 
   @IsInt()
+  @Min(1) // 0 is reserved for the primary supplier (OD-8.2)
   priority!: number;
 
   @IsOptional()

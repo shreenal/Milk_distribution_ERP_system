@@ -8,21 +8,21 @@ import type {
 export const distributorProcurementRulesApi = {
   async getAll() {
     const response = await http.get<DistributorProcurementRule[]>(
-      "/api/procurement-rules"
+      "/api/procurement-rules",
     );
     return response.data;
   },
 
   async getActive() {
     const response = await http.get<DistributorProcurementRule[]>(
-      "/api/procurement-rules/active"
+      "/api/procurement-rules/active",
     );
     return response.data;
   },
 
   async getById(id: number) {
     const response = await http.get<DistributorProcurementRule>(
-      `/api/procurement-rules/${id}`
+      `/api/procurement-rules/${id}`,
     );
     return response.data;
   },
@@ -30,18 +30,15 @@ export const distributorProcurementRulesApi = {
   async create(data: CreateDistributorProcurementRuleRequest) {
     const response = await http.post<DistributorProcurementRule>(
       "/api/procurement-rules",
-      data
+      data,
     );
     return response.data;
   },
 
-  async update(
-    id: number,
-    data: UpdateDistributorProcurementRuleRequest
-  ) {
+  async update(id: number, data: UpdateDistributorProcurementRuleRequest) {
     const response = await http.patch<DistributorProcurementRule>(
       `/api/procurement-rules/${id}`,
-      data
+      data,
     );
     return response.data;
   },

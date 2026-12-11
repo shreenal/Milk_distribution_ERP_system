@@ -1,12 +1,8 @@
 import { Fragment, useState } from "react";
-import { Edit, Settings2, Trash2 } from "lucide-react";
-
-import { Badge } from "@/shared/components/ui/badge";
-
+import { Settings2 } from "lucide-react";
 import { Button } from "@/shared/components/ui/button";
 
 import type { Distributor } from "../types/distributors.types";
-import { useDeleteDistributor } from "../mutations/useDeleteDistributor";
 import { useDistributorProcurementRules } from "../queries/useProcurementRules";
 import { DistributorProcurementRulesSection } from "./DistributorProcurementRulesSection";
 
@@ -15,58 +11,35 @@ import {
   MasterTableRow,
   MasterTableCell,
   MasterTableActions,
+  MasterStatusBadge,
 } from "../../shared/components";
 
 interface DistributorsTableProps {
   distributors: Distributor[];
-  isLoading?: boolean;
   onEdit: (id: number) => void;
+  onDelete: (id: number) => void;
+  isDeleting?: boolean;
 }
 
 export function DistributorsTable({
   distributors,
-  isLoading = false,
   onEdit,
+  onDelete,
+  isDeleting = false,
 }: DistributorsTableProps) {
-  const [expandedDistributorId, setExpandedDistributorId] =
-    useState<number | null>(null);
-
-  const deleteDistributor = useDeleteDistributor();
+  const [expandedDistributorId, setExpandedDistributorId] = useState<
+    number | null
+  >(null);
 
   const {
     data: procurementRules = [],
     isLoading: isProcurementRulesLoading,
     isError: isProcurementRulesError,
-  } = useDistributorProcurementRules(
-    expandedDistributorId,
-  );
-
-
-  const handleDelete = async (id: number) => {
-    if (
-      !confirm(
-        "Are you sure you want to delete this distributor?",
-      )
-    ) {
-      return;
-    }
-
-    await deleteDistributor.mutateAsync(id);
-  };
+  } = useDistributorProcurementRules(expandedDistributorId);
 
   const handleProcurementRules = (id: number) => {
-    setExpandedDistributorId((current) =>
-      current === id ? null : id,
-    );
+    setExpandedDistributorId((current) => (current === id ? null : id));
   };
-
-  if (isLoading) {
-    return (
-      <div className="p-6 text-center text-muted-foreground">
-        Loading distributors...
-      </div>
-    );
-  }
 
   return (
     <MasterTable
@@ -85,63 +58,38 @@ export function DistributorsTable({
         },
         {
           label: "Status",
-          align: "left",
-        },
-        {
-          label: "Actions",
           align: "center",
         },
       ]}
+      hasActions
       empty={distributors.length === 0}
       emptyMessage="No distributors found"
     >
       {distributors.map((distributor) => {
-        const isExpanded =
-          expandedDistributorId === distributor.id;
+        const isExpanded = expandedDistributorId === distributor.id;
 
         return (
           <Fragment key={distributor.id}>
             <MasterTableRow>
-              <MasterTableCell >
+              <MasterTableCell className="font-medium">
                 {distributor.name}
               </MasterTableCell>
 
-              <MasterTableCell>
-                {distributor.contact || "—"}
+              <MasterTableCell>{distributor.contact || "—"}</MasterTableCell>
+
+              <MasterTableCell>{distributor.email || "—"}</MasterTableCell>
+
+              <MasterTableCell align="center">
+                <MasterStatusBadge active={distributor.is_active} />
               </MasterTableCell>
 
-              <MasterTableCell>
-                {distributor.email || "—"}
-              </MasterTableCell>
-
-              <MasterTableCell>
-                <Badge
-                  variant={
-                    distributor.is_active
-                      ? "default"
-                      : "secondary"
-                  }
-                >
-                  {distributor.is_active
-                    ? "Active"
-                    : "Inactive"}
-                </Badge>
-              </MasterTableCell>
-
-              <MasterTableActions>
+              {/* <MasterTableActions>
                 <Button
-                  variant={
-                    isExpanded
-                      ? "secondary"
-                      : "ghost"
-                  }
+                  variant={isExpanded ? "secondary" : "ghost"}
                   size="icon-sm"
                   title="Configure procurement rules"
-                  onClick={() =>
-                    handleProcurementRules(
-                      distributor.id,
-                    )
-                  }
+                  aria-label={`Procurement rules for ${distributor.name}`}
+                  onClick={() => handleProcurementRules(distributor.id)}
                 >
                   <Settings2 className="size-4" />
                 </Button>
@@ -150,9 +98,8 @@ export function DistributorsTable({
                   variant="ghost"
                   size="icon-sm"
                   title="Edit distributor"
-                  onClick={() =>
-                    onEdit(distributor.id)
-                  }
+                  aria-label={`Edit ${distributor.name}`}
+                  onClick={() => onEdit(distributor.id)}
                 >
                   <Edit className="size-4" />
                 </Button>
@@ -161,22 +108,35 @@ export function DistributorsTable({
                   variant="ghost"
                   size="icon-sm"
                   title="Delete distributor"
-                  onClick={() =>
-                    handleDelete(distributor.id)
-                  }
-                  disabled={deleteDistributor.isPending}
+                  aria-label={`Delete ${distributor.name}`}
+                  onClick={() => onDelete(distributor.id)}
+                  disabled={isDeleting}
                 >
                   <Trash2 className="size-4" />
+                </Button>
+              </MasterTableActions> */}
+              <MasterTableActions
+                entity="distributor"
+                name={distributor.name}
+                onEdit={() => onEdit(distributor.id)}
+                onDelete={() => onDelete(distributor.id)}
+                isDeleting={isDeleting}
+              >
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  title="Configure procurement rules"
+                  aria-label={`Procurement Rules for ${distributor.name}`}
+                  onClick={() => handleProcurementRules(distributor.id)}
+                >
+                  <Settings2 className="size-4" />
                 </Button>
               </MasterTableActions>
             </MasterTableRow>
 
             {isExpanded && (
               <MasterTableRow>
-                <MasterTableCell
-                  colSpan={5}
-                  className="bg-muted/20"
-                >
+                <MasterTableCell colSpan={5} className="bg-muted/20">
                   {isProcurementRulesLoading ? (
                     <div className="p-6 text-center text-muted-foreground">
                       Loading procurement rules...

@@ -3,10 +3,10 @@ import type { Distributor } from "@/features/masters/distributors/types/distribu
 export type SupplyCategory = "MILK" | "NON_MILK";
 
 export interface ClientCategory {
-  id: number;
   client_id: number;
   category: SupplyCategory;
-  is_active: boolean;
+  supplier_distributor_id: number;
+  supplier_distributor: Distributor;
 }
 
 export interface ClientGroup {
@@ -30,10 +30,11 @@ export interface Client {
   owner_distributor: Distributor;
 }
 
+/** null clears an optional field; undefined leaves it unchanged. */
 export interface CreateClientRequest {
   name: string;
-  contact?: string;
-  shop_name?: string;
+  contact?: string | null;
+  shop_name?: string | null;
   delivery_group_id: number;
   owner_distributor_id: number;
   is_active?: boolean;
@@ -41,8 +42,8 @@ export interface CreateClientRequest {
 
 export interface UpdateClientRequest {
   name?: string;
-  contact?: string;
-  shop_name?: string;
+  contact?: string | null;
+  shop_name?: string | null;
   delivery_group_id?: number;
   owner_distributor_id?: number;
   is_active?: boolean;
@@ -51,6 +52,11 @@ export interface UpdateClientRequest {
 export interface CreateClientCategoryRequest {
   client_id: number;
   category: SupplyCategory;
+  supplier_distributor_id: number;
+}
+
+export interface UpdateClientCategoryRequest {
+  supplier_distributor_id: number;
 }
 
 export type ClientsListResponse = Client[];
@@ -70,15 +76,13 @@ export interface CreateClientProductRateRequest {
   product_link_id: number;
   selling_rate: number;
   effective_from?: string;
-  effective_to?: string;
+  effective_to?: string | null;
   is_active?: boolean;
 }
 
 export interface UpdateClientProductRateRequest {
-  client_id?: number;
-  product_link_id?: number;
   selling_rate?: number;
   effective_from?: string;
-  effective_to?: string;
+  effective_to?: string | null;
   is_active?: boolean;
 }

@@ -13,13 +13,7 @@ export class OrderItemsRepository {
     const items = await db.order_sheet_items.findMany({
       where: { order_sheet: { order_paper_id: paperId } },
       include: {
-        order_sheet: {
-          include: {
-            master_group: {
-              select: { id: true, name: true },
-            },
-          },
-        },
+        order_sheet: true,
         master_product: {
           include: {
             master_brand: true,
@@ -28,24 +22,20 @@ export class OrderItemsRepository {
             master_packaging_type: true,
           },
         },
-        product_link: {
-          select: {
-            distributor_id: true,
-            distributor: { select: { name: true } },
-          },
-        },
+        supplier_distributor: { select: { name: true } },
       },
     });
 
     return items.map((item) => {
       const category = item.master_product.master_product_group.category;
-      const distributorId = item.product_link.distributor_id;
-      const distributorName = item.product_link.distributor.name;
+      const distributorId = item.supplier_distributor_id;
+      const distributorName = item.supplier_distributor.name;
 
       return {
         sheetId: item.order_sheet_id,
         groupId: item.order_sheet.group_id,
-        groupName: item.order_sheet.master_group.name,
+        // HI-1: the route name frozen on the sheet, never the live group name.
+        groupName: item.order_sheet.group_name,
         deliverySession: item.order_sheet.delivery_session,
         clientId: item.client_id,
         distributorId,

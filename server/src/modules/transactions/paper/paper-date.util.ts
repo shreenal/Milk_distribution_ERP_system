@@ -60,6 +60,14 @@ export function resolveGenerationDates(
 }
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000; // Asia/Kolkata (DATE_CONFIG.TIMEZONE) has no DST
+/** The IST calendar day an instant falls on, as a UTC-midnight Date. */
+export function istCalendarDate(instant: Date): Date {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  return new Date(
+    Math.floor((instant.getTime() + IST_OFFSET_MS) / DAY_MS) * DAY_MS,
+  );
+}
+
 /** UTC instants [start, end) of the IST calendar day for a UTC-midnight calendar date. */
 export function istDayBoundsUtc(calendarDate: Date): {
   start: Date;

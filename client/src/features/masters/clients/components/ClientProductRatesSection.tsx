@@ -1,36 +1,31 @@
-import { useMemo, useState } from "react";
-import { Pencil, Plus, Trash2, X } from "lucide-react";
-
-import { Badge } from "@/shared/components/ui/badge";
-import { Button } from "@/shared/components/ui/button";
-import { Input } from "@/shared/components/ui/input";
-import { Label } from "@/shared/components/ui/label";
+import { useMemo, useState, type FormEvent } from "react";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/shared/components/ui/select";
-import {
+  MasterActiveField,
+  MasterAddButton,
+  MasterConfirmDialog,
   MasterDataSelector,
+  MasterDatePicker,
+  MasterEmptyState,
+  MasterField,
+  MasterFormFooter,
+  MasterInlineForm,
   MasterSection,
+  MasterStatusBadge,
   MasterTable,
-  MasterTableRow,
-  MasterTableCell,
   MasterTableActions,
+  MasterTableCell,
+  MasterTableRow,
 } from "../../shared/components";
+import { Input } from "@/shared/components/ui/input";
 
-import type {
-  Client,
-  ClientProductRate,
-} from "../types/client.types";
+import type { Client, ClientProductRate } from "../types/client.types";
 
 import type {
   Distributor,
   DistributorProductLink,
 } from "@/features/masters/distributors/types/distributors.types";
 
+import { useClientCategoriesByClient } from "../queries/useClientCategories";
 import { useCreateClientProductRate } from "../mutations/useCreateClientProductRate";
 import { useUpdateClientProductRate } from "../mutations/useUpdateClientProductRate";
 import { useDeleteClientProductRate } from "../mutations/useDeleteClientProductRate";
@@ -47,6 +42,51 @@ interface ClientProductRatesSectionProps {
   distributors: Distributor[];
 }
 
+/*
+ * Rate validity is evaluated on Asia/Kolkata calendar dates, with effective_to
+ * inclusive (ORDERS_BUSINESS_DECISION OD-9.1). Timestamps are never compared
+ * directly and nothing depends on the browser timezone.
+ */
+const BUSINESS_TZ = "Asia/Kolkata";
+
+const businessDate = (value: Date | string) =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: BUSINESS_TZ }).format(
+    new Date(value),
+  ); // YYYY-MM-DD
+
+const formatDate = (value: string) =>
+  new Date(value).toLocaleDateString("en-IN", {
+    timeZone: BUSINESS_TZ,
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+
+type RateStatus = "Inactive" | "Future" | "Expired" | "Active";
+
+function getRateStatus(rate: ClientProductRate): RateStatus {
+  if (!rate.is_active) return "Inactive";
+
+  const today = businessDate(new Date());
+
+  if (businessDate(rate.effective_from) > today) return "Future";
+
+  if (rate.effective_to && businessDate(rate.effective_to) < today) {
+    return "Expired";
+  }
+
+  return "Active";
+}
+
+const RATE_PATTERN = /^\d{1,8}(\.\d{1,2})?$/;
+
+interface RateFormValues {
+  product_link_id: number;
+  selling_rate: number;
+  effective_from: string;
+  effective_to: string | null;
+  is_active: boolean;
+}
 
 export function ClientProductRatesSection({
   clients,
@@ -55,203 +95,130 @@ export function ClientProductRatesSection({
   products,
   distributors,
 }: ClientProductRatesSectionProps) {
-  const [selectedClientId, setSelectedClientId] =
-    useState<number | null>(null);
+  const [selectedClientId, setSelectedClientId] = useState<number | null>(null);
 
   const [isAdding, setIsAdding] = useState(false);
-  const [editingRateId, setEditingRateId] =
-    useState<number | null>(null);
-
-  const [productLinkId, setProductLinkId] =
-    useState<number | null>(null);
-
-  const [sellingRate, setSellingRate] = useState("");
-  const [effectiveFrom, setEffectiveFrom] = useState("");
-  const [effectiveTo, setEffectiveTo] = useState("");
+  const [editingRate, setEditingRate] = useState<ClientProductRate | null>(
+    null,
+  );
+  const [rateToDelete, setRateToDelete] = useState<ClientProductRate | null>(
+    null,
+  );
 
   const createRate = useCreateClientProductRate();
   const updateRate = useUpdateClientProductRate();
   const deleteRate = useDeleteClientProductRate();
 
-  const clientRates = useMemo(() => {
-    if (selectedClientId === null) {
-      return [];
-    }
+  const { data: clientCategories = [], isLoading: isCategoriesLoading } =
+    useClientCategoriesByClient(selectedClientId);
 
-    return productRates.filter(
-      (rate) => rate.client_id === selectedClientId,
-    );
-  }, [productRates, selectedClientId]);
-
-  /*
-   * Only product links that belong to the client's owner distributor
-   * are valid candidates for this client's product rates.
-   */
   const selectedClient = clients.find(
     (client) => client.id === selectedClientId,
   );
 
+  const clientRates = useMemo(
+    () =>
+      selectedClientId === null
+        ? []
+        : productRates.filter((rate) => rate.client_id === selectedClientId),
+    [productRates, selectedClientId],
+  );
+
+  /*
+   * Order resolution takes the product link from the client's category
+   * supplier (ORDERS_BUSINESS_DECISION OD-8.2 / OD-9.1), so only active links
+   * of those suppliers can carry a rate that is ever used for this client.
+   */
   const clientProductLinks = useMemo(() => {
-    if (!selectedClient) {
-      return [];
-    }
+    const supplierIds = new Set(
+      clientCategories.map((item) => item.supplier_distributor_id),
+    );
 
     return productLinks.filter(
-      (link) =>
-        link.distributor_id ===
-        selectedClient.owner_distributor_id &&
-        link.is_active,
+      (link) => link.is_active && supplierIds.has(link.distributor_id),
     );
-  }, [productLinks, selectedClient]);
+  }, [productLinks, clientCategories]);
 
-  // const availableProductLinks = useMemo(() => {
-  //   const linksWithRates = new Set(
-  //     clientRates
-  //       .filter((rate) => rate.id !== editingRateId)
-  //       .map((rate) => rate.product_link_id),
-  //   );
+  const getProductCode = (productId: number) =>
+    products.find((product) => product.id === productId)?.code ??
+    `Product #${productId}`;
 
-  //   return clientProductLinks.filter(
-  //     (link) => !linksWithRates.has(link.id),
-  //   );
-  // }, [
-  //   clientProductLinks,
-  //   clientRates,
-  //   editingRateId,
-  // ]);
-  const availableProductLinks = clientProductLinks;
+  const getDistributorName = (distributorId: number) =>
+    distributors.find((distributor) => distributor.id === distributorId)
+      ?.name ?? `Distributor #${distributorId}`;
 
-  const resetForm = () => {
+  const getLink = (productLinkId: number) =>
+    productLinks.find((link) => link.id === productLinkId);
+
+  const getLinkLabel = (link: DistributorProductLink) =>
+    `${getProductCode(link.product_id)} — ${getDistributorName(link.distributor_id)}`;
+
+  // When editing, keep the rate's own link selectable even if it is no longer
+  // one of the client's supplier links.
+  const formLinks = useMemo(() => {
+    if (!editingRate) return clientProductLinks;
+
+    const own = productLinks.find(
+      (link) => link.id === editingRate.product_link_id,
+    );
+
+    return own && !clientProductLinks.some((link) => link.id === own.id)
+      ? [own, ...clientProductLinks]
+      : clientProductLinks;
+  }, [editingRate, clientProductLinks, productLinks]);
+
+  const isSaving = createRate.isPending || updateRate.isPending;
+  const isFormOpen = isAdding || editingRate !== null;
+
+  const closeForm = () => {
     setIsAdding(false);
-    setEditingRateId(null);
-    setProductLinkId(null);
-    setSellingRate("");
-    setEffectiveFrom("");
-    setEffectiveTo("");
+    setEditingRate(null);
   };
 
-  const handleAdd = () => {
-    resetForm();
-    setIsAdding(true);
-  };
-
-  const handleEdit = (rate: ClientProductRate) => {
-    setEditingRateId(rate.id);
-    setProductLinkId(rate.product_link_id);
-    setSellingRate(rate.selling_rate);
-    setEffectiveFrom(
-      rate.effective_from
-        ? rate.effective_from.slice(0, 10)
-        : "",
-    );
-    setEffectiveTo(
-      rate.effective_to
-        ? rate.effective_to.slice(0, 10)
-        : "",
-    );
-    setIsAdding(true);
-  };
-
-  const handleSubmit = async () => {
-    if (
-      selectedClientId === null ||
-      productLinkId === null ||
-      !sellingRate ||
-      !effectiveFrom
-    ) {
+  const handleSubmit = async (values: RateFormValues) => {
+    if (selectedClientId === null) {
       return;
     }
 
-    if (editingRateId !== null) {
-      await updateRate.mutateAsync({
-        id: editingRateId,
-        data: {
+    try {
+      if (editingRate) {
+        // client and product link are fixed once a rate exists.
+        await updateRate.mutateAsync({
+          id: editingRate.id,
+          data: {
+            selling_rate: values.selling_rate,
+            effective_from: values.effective_from,
+            effective_to: values.effective_to,
+            is_active: values.is_active,
+          },
+        });
+      } else {
+        await createRate.mutateAsync({
           client_id: selectedClientId,
-          product_link_id: productLinkId,
-          selling_rate: Number(sellingRate),
-          effective_from: effectiveFrom,
-          effective_to: effectiveTo || undefined,
-        },
-      });
-    } else {
-      await createRate.mutateAsync({
-        client_id: selectedClientId,
-        product_link_id: productLinkId,
-        selling_rate: Number(sellingRate),
-        effective_from: effectiveFrom,
-        effective_to: effectiveTo || undefined,
-        is_active: true,
-      });
-    }
-
-    resetForm();
-  };
-
-  const handleDelete = async (id: number) => {
-    if (
-      !confirm(
-        "Are you sure you want to delete this client product rate?",
-      )
-    ) {
+          ...values,
+        });
+      }
+    } catch {
+      // The mutation hook already showed the error; keep the form open so the
+      // user's input is not lost.
       return;
     }
 
-    await deleteRate.mutateAsync(id);
+    closeForm();
   };
 
-  const getProduct = (productLinkId: number) => {
-    const link = productLinks.find(
-      (item) => item.id === productLinkId,
-    );
-
-    if (!link) {
-      return undefined;
+  const handleConfirmDelete = async () => {
+    if (!rateToDelete) {
+      return;
     }
 
-    return products.find(
-      (product) => product.id === link.product_id,
-    );
-  };
-
-  const getDistributorName = (productLinkId: number) => {
-    const link = productLinks.find(
-      (item) => item.id === productLinkId,
-    );
-
-    if (!link) {
-      return "—";
+    try {
+      await deleteRate.mutateAsync(rateToDelete.id);
+    } catch {
+      // Error toast is shown by the mutation hook.
+    } finally {
+      setRateToDelete(null);
     }
-
-    return (
-      distributors.find(
-        (distributor) => distributor.id === link.distributor_id,
-      )?.name ?? `Distributor #${link.distributor_id}`
-    );
-  };
-
-  const getRateStatus = (
-    rate: ClientProductRate,
-  ) => {
-    if (!rate.is_active) {
-      return "Inactive";
-    }
-
-    const today = new Date();
-    const from = new Date(rate.effective_from);
-
-    if (from > today) {
-      return "Future";
-    }
-
-    if (rate.effective_to) {
-      const to = new Date(rate.effective_to);
-
-      if (to < today) {
-        return "Expired";
-      }
-    }
-
-    return "Active";
   };
 
   return (
@@ -259,40 +226,34 @@ export function ClientProductRatesSection({
       title="Client Product Rates"
       description="Configure negotiated selling rates for products supplied to each client."
     >
-
       <div className="max-w-md">
         <MasterDataSelector<Client>
           label="Client"
+          id="rate-client"
           placeholder="Select client"
           value={selectedClientId ?? undefined}
           onChange={(id) => {
             setSelectedClientId(id ?? null);
-            resetForm();
+            closeForm();
           }}
           options={clients.filter((client) => client.is_active)}
           isLoading={false}
           getOptionLabel={(client) =>
-            client.code
-              ? `${client.code} — ${client.name}`
-              : client.name
+            client.code ? `${client.code} — ${client.name}` : client.name
           }
           getOptionValue={(client) => client.id}
         />
       </div>
 
       {selectedClientId === null && (
-        <p className="text-sm text-muted-foreground">
-          Select a client to view and configure product rates.
-        </p>
+        <MasterEmptyState description="Select a client to view and configure product rates." />
       )}
 
       {selectedClientId !== null && (
         <>
           <div className="flex items-center justify-between border-t pt-4">
             <div>
-              <p className="font-medium">
-                {selectedClient?.name}
-              </p>
+              <p className="font-medium">{selectedClient?.name}</p>
 
               <p className="text-sm text-muted-foreground">
                 {clientRates.length} configured rate
@@ -300,253 +261,262 @@ export function ClientProductRatesSection({
               </p>
             </div>
 
-            {!isAdding && (
-              <Button
+            {!isFormOpen && (
+              <MasterAddButton
                 size="sm"
-                onClick={handleAdd}
+                label="Add Rate"
+                onClick={() => setIsAdding(true)}
                 disabled={
-                  clientProductLinks.length === 0
+                  isCategoriesLoading || clientProductLinks.length === 0
                 }
-              >
-                <Plus className="mr-2 size-4" />
-                Add Rate
-              </Button>
+              />
             )}
           </div>
 
-          {isAdding && (
-            <div className="space-y-4 rounded-lg border p-4">
-              <div className="flex items-center justify-between">
-                <p className="font-medium">
-                  {editingRateId !== null
-                    ? "Edit Client Product Rate"
-                    : "Add Client Product Rate"}
-                </p>
-
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  onClick={resetForm}
-                >
-                  <X className="size-4" />
-                </Button>
-              </div>
-
-              <div className="space-y-2">
-                <Label>Product</Label>
-
-                <Select
-                  value={productLinkId?.toString() ?? ""}
-                  onValueChange={(value) =>
-                    setProductLinkId(
-                      value ? Number(value) : null,
-                    )
-                  }
-                  disabled={editingRateId !== null}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select product" />
-                  </SelectTrigger>
-
-                  <SelectContent>
-                    {(editingRateId !== null
-                      ? clientProductLinks
-                      : availableProductLinks
-                    ).map((link) => {
-                      const product = products.find(
-                        (item) => item.id === link.product_id,
-                      );
-
-                      const distributor = distributors.find(
-                        (item) => item.id === link.distributor_id,
-                      );
-
-                      return (
-                        <SelectItem
-                          key={link.id}
-                          value={link.id.toString()}
-                        >
-                          {product?.code ??
-                            `Product #${link.product_id}`}
-                          {" — "}
-                          {distributor?.name ??
-                            `Distributor #${link.distributor_id}`}
-                        </SelectItem>
-                      );
-                    })}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="effective-from">
-                    Effective From
-                  </Label>
-
-                  <Input
-                    id="effective-from"
-                    type="date"
-                    value={effectiveFrom}
-                    onChange={(event) =>
-                      setEffectiveFrom(event.target.value)
-                    }
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="effective-to">
-                    Effective To
-                  </Label>
-
-                  <Input
-                    id="effective-to"
-                    type="date"
-                    value={effectiveTo}
-                    onChange={(event) =>
-                      setEffectiveTo(event.target.value)
-                    }
-                  />
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2">
-                <Button
-                  variant="outline"
-                  onClick={resetForm}
-                >
-                  Cancel
-                </Button>
-
-                <Button
-                  onClick={handleSubmit}
-                  disabled={
-                    selectedClientId === null ||
-                    productLinkId === null ||
-                    !sellingRate ||
-                    !effectiveFrom ||
-                    createRate.isPending ||
-                    updateRate.isPending
-                  }
-                >
-                  {createRate.isPending ||
-                    updateRate.isPending
-                    ? "Saving..."
-                    : editingRateId !== null
-                      ? "Update Rate"
-                      : "Add Rate"}
-                </Button>
-              </div>
-            </div>
+          {isFormOpen && (
+            <RateForm
+              key={editingRate?.id ?? "new"}
+              rate={editingRate}
+              links={formLinks}
+              getLinkLabel={getLinkLabel}
+              isSubmitting={isSaving}
+              onSubmit={handleSubmit}
+              onCancel={closeForm}
+            />
           )}
 
           <MasterTable
             headers={[
               { label: "Product" },
               { label: "Distributor" },
-              { label: "Selling Rate" },
+              { label: "Selling Rate", align: "right" },
               { label: "Effective From" },
               { label: "Effective To" },
-              { label: "Status" },
-              {
-                label: "Actions",
-                align: "center",
-                className: "w-[140px]",
-              },
+              { label: "Status", align: "center" },
             ]}
+            hasActions
+            empty={clientRates.length === 0}
+            emptyMessage="No rates configured for this client."
           >
             {clientRates.map((rate) => {
-              const product = getProduct(rate.product_link_id);
+              const link = getLink(rate.product_link_id);
               const status = getRateStatus(rate);
 
               return (
                 <MasterTableRow key={rate.id}>
                   <MasterTableCell className="font-medium">
-                    {product?.code ??
-                      `Product #${rate.product_link_id}`}
+                    {link
+                      ? getProductCode(link.product_id)
+                      : `Link #${rate.product_link_id}`}
                   </MasterTableCell>
 
                   <MasterTableCell>
-                    {getDistributorName(rate.product_link_id)}
+                    {link ? getDistributorName(link.distributor_id) : "—"}
+                  </MasterTableCell>
+
+                  <MasterTableCell align="right" className="font-mono">
+                    ₹{Number(rate.selling_rate).toFixed(2)}
                   </MasterTableCell>
 
                   <MasterTableCell>
-                    ₹{rate.selling_rate}
+                    {formatDate(rate.effective_from)}
                   </MasterTableCell>
 
                   <MasterTableCell>
-                    {rate.effective_from
-                      ? new Date(
-                        rate.effective_from,
-                      ).toLocaleDateString()
-                      : "—"}
+                    {rate.effective_to ? formatDate(rate.effective_to) : "—"}
                   </MasterTableCell>
 
-                  <MasterTableCell>
-                    {rate.effective_to
-                      ? new Date(
-                        rate.effective_to,
-                      ).toLocaleDateString()
-                      : "—"}
+                  <MasterTableCell align="center">
+                    <MasterStatusBadge
+                      active={status === "Active"}
+                      label={status}
+                    />
                   </MasterTableCell>
 
-                  <MasterTableCell>
-                    <Badge
-                      variant={
-                        status === "Active"
-                          ? "default"
-                          : "secondary"
-                      }
-                    >
-                      {status}
-                    </Badge>
-                  </MasterTableCell>
-
-                  <MasterTableActions>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      title="Edit rate"
-                      onClick={() => handleEdit(rate)}
-                    >
-                      <Pencil className="size-4" />
-                    </Button>
-
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      title="Delete rate"
-                      onClick={() =>
-                        handleDelete(rate.id)
-                      }
-                      disabled={deleteRate.isPending}
-                    >
-                      <Trash2 className="size-4" />
-                    </Button>
-                  </MasterTableActions>
+                  <MasterTableActions
+                    entity="rate"
+                    onEdit={() => {
+                      setIsAdding(false);
+                      setEditingRate(rate);
+                    }}
+                    onDelete={() => setRateToDelete(rate)}
+                    isDeleting={deleteRate.isPending}
+                  />
                 </MasterTableRow>
               );
             })}
           </MasterTable>
 
-          {availableProductLinks.length === 0 &&
-            !isAdding &&
-            clientProductLinks.length > 0 && (
-              <p className="text-xs text-muted-foreground">
-                All active products linked to this client's
-                distributor already have a configured rate.
-              </p>
-            )}
-
-          {clientProductLinks.length === 0 && (
+          {!isCategoriesLoading && clientProductLinks.length === 0 && (
             <p className="text-xs text-muted-foreground">
-              No active product links exist for this client's
-              owner distributor. A product link must exist before
-              a client-specific rate can be configured.
+              This client has no purchase category supplier with an active
+              product link. Configure the client's purchase categories and make
+              sure the supplier has product links before adding a rate.
             </p>
           )}
         </>
       )}
+
+      <MasterConfirmDialog
+        open={rateToDelete !== null}
+        title="Delete client rate"
+        description="Delete this client product rate? This cannot be undone. Orders for dates it covers will fall back to the distributor's rate."
+        isPending={deleteRate.isPending}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setRateToDelete(null)}
+      />
     </MasterSection>
+  );
+}
+
+interface RateFormProps {
+  rate: ClientProductRate | null;
+  links: DistributorProductLink[];
+  getLinkLabel: (link: DistributorProductLink) => string;
+  isSubmitting: boolean;
+  onSubmit: (values: RateFormValues) => Promise<void>;
+  onCancel: () => void;
+}
+
+function RateForm({
+  rate,
+  links,
+  getLinkLabel,
+  isSubmitting,
+  onSubmit,
+  onCancel,
+}: RateFormProps) {
+  const isEditing = rate !== null;
+
+  const [productLinkId, setProductLinkId] = useState<number | null>(
+    rate?.product_link_id ?? null,
+  );
+
+  const [sellingRate, setSellingRate] = useState(rate?.selling_rate ?? "");
+
+  const [effectiveFrom, setEffectiveFrom] = useState(
+    rate ? businessDate(rate.effective_from) : "",
+  );
+
+  const [effectiveTo, setEffectiveTo] = useState(
+    rate?.effective_to ? businessDate(rate.effective_to) : "",
+  );
+
+  const [isActive, setIsActive] = useState(rate?.is_active ?? true);
+
+  const rateIsValid = RATE_PATTERN.test(sellingRate.trim());
+
+  const rangeIsInvalid =
+    !!effectiveFrom && !!effectiveTo && effectiveTo < effectiveFrom;
+
+  const canSubmit =
+    productLinkId !== null && rateIsValid && !!effectiveFrom && !rangeIsInvalid;
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    if (isSubmitting || !canSubmit || productLinkId === null) {
+      return;
+    }
+
+    await onSubmit({
+      product_link_id: productLinkId,
+      selling_rate: Number(sellingRate),
+      effective_from: effectiveFrom,
+      effective_to: effectiveTo || null,
+      is_active: isActive,
+    });
+  };
+
+  return (
+    <MasterInlineForm
+      title={isEditing ? "Edit Client Product Rate" : "Add Client Product Rate"}
+      onClose={onCancel}
+      disabled={isSubmitting}
+      onSubmit={handleSubmit}
+    >
+      <MasterDataSelector
+        id="rate-product"
+        label="Product"
+        placeholder="Select product"
+        value={productLinkId ?? undefined}
+        onChange={(value) => setProductLinkId(value ?? null)}
+        options={links}
+        isLoading={false}
+        disabled={isEditing || isSubmitting}
+        required
+        getOptionLabel={getLinkLabel}
+        getOptionValue={(link) => link.id}
+      />
+
+      <MasterField
+        label="Selling Rate (₹)"
+        htmlFor="rate-selling"
+        required
+        error={
+          sellingRate !== "" && !rateIsValid
+            ? "Enter a non-negative amount with at most 2 decimal places."
+            : undefined
+        }
+      >
+        <Input
+          id="rate-selling"
+          type="number"
+          inputMode="decimal"
+          step="0.01"
+          min="0"
+          value={sellingRate}
+          onChange={(event) => setSellingRate(event.target.value)}
+          placeholder="Enter selling rate"
+          disabled={isSubmitting}
+        />
+      </MasterField>
+
+      <div className="grid grid-cols-2 gap-4">
+        <MasterField label="Effective From" htmlFor="effective-from" required>
+          <MasterDatePicker
+            id="effective-from"
+            value={effectiveFrom}
+            onChange={setEffectiveFrom}
+            ariaLabel="Select effective from date"
+            disabled={isSubmitting}
+          />
+        </MasterField>
+
+        <MasterField
+          label="Effective To"
+          htmlFor="effective-to"
+          error={
+            rangeIsInvalid
+              ? "Effective To cannot be before Effective From."
+              : undefined
+          }
+        >
+          <MasterDatePicker
+            id="effective-to"
+            value={effectiveTo}
+            onChange={setEffectiveTo}
+            ariaLabel="Select effective to date"
+            disabled={isSubmitting}
+            disabledBefore={effectiveFrom || undefined}
+          />
+        </MasterField>
+      </div>
+
+      <MasterActiveField
+        id="rate-active"
+        checked={isActive}
+        onCheckedChange={setIsActive}
+        disabled={isSubmitting}
+        description="Inactive rates are ignored when order prices are resolved."
+      />
+
+      <MasterFormFooter
+        isSubmitting={isSubmitting}
+        canSubmit={canSubmit}
+        submitLabel={isEditing ? "Update Rate" : "Add Rate"}
+        onCancel={onCancel}
+      />
+    </MasterInlineForm>
   );
 }

@@ -1,19 +1,19 @@
 import { useQuery } from "@tanstack/react-query";
 import { productsApi } from "../api/products.api";
-import type { ProductsQueryParams } from "../types/products.types";
 
-export function useProducts(params?: ProductsQueryParams) {
+export function useProducts() {
   return useQuery({
-    queryKey: ["products", params?.skip, params?.take, params?.search],
-    queryFn: () => productsApi.getAll(params),
+    queryKey: ["products"],
+    queryFn: () => productsApi.getAll(),
     staleTime: 1000 * 60 * 5, // 5 minutes
-    gcTime: 1000 * 60 * 10, // 10 minutes (was cacheTime)
+    gcTime: 1000 * 60 * 10, // 10 minutes
   });
 }
 
+// Nested under ["products"] so one invalidation refreshes every variant.
 export function useProductsActive() {
   return useQuery({
-    queryKey: ["products-active"],
+    queryKey: ["products", "active"],
     queryFn: () => productsApi.getActive(),
     staleTime: 1000 * 60 * 5,
     gcTime: 1000 * 60 * 10,

@@ -2,6 +2,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { expenseTypesApi } from "../api/expense-types.api";
 import type { UpdateExpenseTypeRequest } from "../types/expense-types.types";
+import { getApiErrorMessage } from "@/shared/api/error";
+import { toast } from "@/shared/components/ui/toast";
 
 export function useUpdateExpenseType() {
   const queryClient = useQueryClient();
@@ -15,13 +17,27 @@ export function useUpdateExpenseType() {
       data: UpdateExpenseTypeRequest;
     }) => expenseTypesApi.update(id, data),
 
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({
-        queryKey: ["expense-types"],
+    // The ["expense-types"] prefix also covers ["expense-types", "active"] and ["expense-types", id].
+    onSuccess: (expenseType) => {
+      toast.add({
+        type: "success",
+        title: "Expense type updated",
+        description: `"${expenseType.name}" was saved.`,
       });
 
-      queryClient.invalidateQueries({
-        queryKey: ["expense-types", variables.id],
+      return queryClient.invalidateQueries({
+        queryKey: ["expense-types"],
+      });
+    },
+
+    onError: (error) => {
+      toast.add({
+        type: "error",
+        title: "Could not update expense type",
+        description: getApiErrorMessage(
+          error,
+          "Failed to update expense type.",
+        ),
       });
     },
   });

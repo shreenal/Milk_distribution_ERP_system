@@ -186,11 +186,14 @@ export class VehicleAllocationReconciliationService {
   // Views for the grid response (VA-3.4)
   // -------------------------------------------------------------------
 
-  toInvalidView({ row, reason }: InvalidAllocation): StaleAllocationView {
+  toInvalidView(
+    { row, reason }: InvalidAllocation,
+    editable = true,
+  ): StaleAllocationView {
     return {
       kind: 'INVALID',
       reason,
-      message: `${describeVehicle(row.master_vehicle)} / ${row.distributor.name} (${row.category}) / ${describeProduct(row.master_product)}: ${ANOMALY_REASON_MESSAGES[reason]}. This allocation will be removed on the next save or reconcile.`,
+      message: `${describeVehicle(row.master_vehicle)} / ${row.distributor.name} (${row.category}) / ${describeProduct(row.master_product)}: ${ANOMALY_REASON_MESSAGES[reason]}. ${editable ? 'This allocation will be removed on the next save or reconcile.' : 'This session is locked, so the allocation is shown as it was saved.'}`,
       vehicleId: row.vehicle_id,
       vehicleName: describeVehicle(row.master_vehicle),
       distributorId: row.distributor_id,

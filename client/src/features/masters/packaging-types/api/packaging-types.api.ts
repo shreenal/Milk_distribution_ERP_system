@@ -33,10 +33,7 @@ export const packagingTypesApi = {
     return response.data;
   },
 
-  async update(
-    id: number,
-    data: UpdatePackagingTypeRequest,
-  ) {
+  async update(id: number, data: UpdatePackagingTypeRequest) {
     const response = await http.patch<PackagingType>(
       `/api/packaging-types/${id}`,
       data,

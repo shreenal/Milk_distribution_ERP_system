@@ -1,7 +1,4 @@
 import { useState } from "react";
-import { Pencil, Plus, Trash2, X } from "lucide-react";
-
-import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 
 import {
@@ -10,13 +7,18 @@ import {
   MasterTableRow,
   MasterTableCell,
   MasterTableActions,
+  MasterAddButton,
+  MasterConfirmDialog,
+  MasterDataSelector,
+  MasterFormFooter,
+  MasterInlineForm,
+  MasterStatusBadge,
 } from "../../shared/components";
 
 import type {
   ProductConfiguration,
   ProductTrayRule,
 } from "../types/products.types";
-
 import { useCreateTrayRule } from "../mutations/useCreateTrayRule";
 import { useUpdateTrayRule } from "../mutations/useUpdateTrayRule";
 import { useDeleteTrayRule } from "../mutations/useDeleteTrayRule";
@@ -34,7 +36,9 @@ export function TrayConfigurationSection({
 }: TrayConfigurationSectionProps) {
   const [isAdding, setIsAdding] = useState(false);
   const [editingRuleId, setEditingRuleId] = useState<number | null>(null);
-
+  const [ruleToDelete, setRuleToDelete] = useState<ProductTrayRule | null>(
+    null,
+  );
   // Placeholder until tray-type/master selection is wired.
   const [trayTypeId, setTrayTypeId] = useState<number | null>(null);
 
@@ -45,9 +49,7 @@ export function TrayConfigurationSection({
   } = useTrays();
 
   const availableTrays = trays.filter(
-    (tray) =>
-      tray.is_active &&
-      tray.brand_id === product.brand_id,
+    (tray) => tray.is_active && tray.brand_id === product.brand_id,
   );
   const createTrayRule = useCreateTrayRule(product.id);
   const updateTrayRule = useUpdateTrayRule(product.id);
@@ -74,27 +76,42 @@ export function TrayConfigurationSection({
       }),
     };
 
-    await createTrayRule.mutateAsync(data);
+    try {
+      await createTrayRule.mutateAsync(data);
+    } catch {
+      // The mutation hook already showed the error; keep the form open.
+      return;
+    }
 
     setTrayTypeId(null);
     setIsAdding(false);
   };
 
   const handleToggleActive = async (rule: ProductTrayRule) => {
-    await updateTrayRule.mutateAsync({
-      id: rule.id,
-      data: {
-        is_active: !rule.is_active,
-      },
-    });
+    try {
+      await updateTrayRule.mutateAsync({
+        id: rule.id,
+        data: {
+          is_active: !rule.is_active,
+        },
+      });
+    } catch {
+      // Error toast is shown by the mutation hook.
+    }
   };
 
-  const handleDelete = async (id: number) => {
-    if (!confirm("Are you sure you want to remove this tray rule?")) {
+  const handleConfirmDelete = async () => {
+    if (!ruleToDelete) {
       return;
     }
 
-    await deleteTrayRule.mutateAsync(id);
+    try {
+      await deleteTrayRule.mutateAsync(ruleToDelete.id);
+    } catch {
+      // Error toast is shown by the mutation hook.
+    } finally {
+      setRuleToDelete(null);
+    }
   };
 
   return (
@@ -102,229 +119,123 @@ export function TrayConfigurationSection({
       title={`Tray Configuration (${activeRules.length})`}
       action={
         !isAdding ? (
-          <Button
+          <MasterAddButton
             size="sm"
+            label="Add Tray Type"
             onClick={() => setIsAdding(true)}
-          >
-            <Plus className="mr-2 size-4" />
-            Add Tray Type
-          </Button>
+          />
         ) : undefined
       }
     >
       {isAdding && (
-        <div className="space-y-4 rounded-lg border p-4">
-          <div className="flex items-center justify-between">
-            <p className="font-medium">
-              Add Tray Configuration
-            </p>
-
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              onClick={() => {
-                setIsAdding(false);
-                setTrayTypeId(null);
-              }}
-            >
-              <X className="size-4" />
-            </Button>
-          </div>
-
-          <div className="space-y-2">
-            <label className="text-sm font-medium">
-              Tray Type
-            </label>
-
-            <select
-              value={trayTypeId ?? ""}
-              onChange={(event) =>
-                setTrayTypeId(
-                  event.target.value
-                    ? Number(event.target.value)
-                    : null,
-                )
-              }
-              disabled={isTraysLoading}
-              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-            >
-              <option value="">
-                {isTraysLoading
-                  ? "Loading tray types..."
-                  : "Select tray type"}
-              </option>
-
-              {availableTrays.map((tray) => (
-                <option key={tray.id} value={tray.id}>
-                  {tray.color}
-                  {tray.description
-                    ? ` — ${tray.description}`
-                    : ""}
-                </option>
-              ))}
-            </select>
-
-            {isTraysError && (
-              <p className="text-xs text-destructive">
-                Failed to load tray types.
-              </p>
-            )}
-
-            <p className="text-xs text-muted-foreground">
-              This rule applies to{" "}
-              {product.master_brand.name} ·{" "}
-              {product.master_product_group.name} ·{" "}
-              {product.master_packaging_type?.name}
-            </p>
-          </div>
-
-          <div className="flex justify-end gap-2">
-            <Button
-              variant="outline"
-              onClick={() => {
-                setIsAdding(false);
-                setTrayTypeId(null);
-              }}
-            >
-              Cancel
-            </Button>
-
-            <Button
-              onClick={handleCreate}
-              disabled={
-                !trayTypeId ||
-                createTrayRule.isPending
-              }
-            >
-              {createTrayRule.isPending
-                ? "Adding..."
-                : "Add Tray Type"}
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {activeRules.length === 0 ? (
-        <p className="text-sm italic text-muted-foreground">
-          No tray types configured.
-        </p>
-      ) : (
-        <MasterTable
-          headers={[
-            {
-              label: "Tray Type",
-              align: "left",
-            },
-            {
-              label: "Description",
-              align: "left",
-            },
-            {
-              label: "Packaging",
-              align: "left",
-            },
-            {
-              label: "Status",
-              align: "center",
-            },
-            {
-              label: "Actions",
-              align: "center",
-            },
-          ]}
+        <MasterInlineForm
+          title="Add Tray Configuration"
+          onClose={() => {
+            setIsAdding(false);
+            setTrayTypeId(null);
+          }}
+          disabled={createTrayRule.isPending}
         >
-          {activeRules.map((rule) => (
-            <React.Fragment key={rule.id}>
-              <MasterTableRow>
-                <MasterTableCell>
-                  <span className="font-medium">
-                    {rule.master_tray_type.color}
-                  </span>
-                </MasterTableCell>
+          <MasterDataSelector
+            id="tray-config-type"
+            label="Tray Type"
+            placeholder="Select tray type"
+            value={trayTypeId ?? undefined}
+            onChange={(value) => setTrayTypeId(value ?? null)}
+            options={availableTrays}
+            isLoading={isTraysLoading}
+            error={isTraysError ? "Failed to load tray types." : undefined}
+            description={`This rule applies to ${product.master_brand.name} · ${product.master_product_group.name}${product.master_packaging_type ? ` · ${product.master_packaging_type.name}` : ""}`}
+            getOptionLabel={(tray) =>
+              tray.description
+                ? `${tray.color} — ${tray.description}`
+                : tray.color
+            }
+            getOptionValue={(tray) => tray.id}
+          />
 
-                <MasterTableCell className="text-muted-foreground">
-                  {rule.master_tray_type.description || "—"}
-                </MasterTableCell>
-
-                <MasterTableCell className="text-muted-foreground">
-                  {rule.applies_to_packaging
-                    ? "This packaging"
-                    : "All packaging"}
-                </MasterTableCell>
-
-                <MasterTableCell align="center">
-                  <Badge
-                    variant={
-                      rule.is_active
-                        ? "default"
-                        : "secondary"
-                    }
-                  >
-                    {rule.is_active
-                      ? "Active"
-                      : "Inactive"}
-                  </Badge>
-                </MasterTableCell>
-
-                <MasterTableActions>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    title="Edit tray rule"
-                    onClick={() =>
-                      setEditingRuleId(
-                        editingRuleId === rule.id
-                          ? null
-                          : rule.id,
-                      )
-                    }
-                  >
-                    <Pencil className="size-4" />
-                  </Button>
-
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    title="Delete tray rule"
-                    onClick={() =>
-                      handleDelete(rule.id)
-                    }
-                    disabled={
-                      deleteTrayRule.isPending
-                    }
-                  >
-                    <Trash2 className="size-4" />
-                  </Button>
-                </MasterTableActions>
-              </MasterTableRow>
-
-              {editingRuleId === rule.id && (
-                <MasterTableRow>
-                  <MasterTableCell
-                    colSpan={5}
-                    className="bg-muted/20"
-                  >
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        handleToggleActive(rule)
-                      }
-                      disabled={
-                        updateTrayRule.isPending
-                      }
-                    >
-                      {rule.is_active
-                        ? "Deactivate"
-                        : "Activate"}
-                    </Button>
-                  </MasterTableCell>
-                </MasterTableRow>
-              )}
-            </React.Fragment>
-          ))}
-        </MasterTable>
+          <MasterFormFooter
+            isSubmitting={createTrayRule.isPending}
+            canSubmit={!!trayTypeId}
+            submitLabel="Add Tray Type"
+            pendingLabel="Adding..."
+            onCancel={() => {
+              setIsAdding(false);
+              setTrayTypeId(null);
+            }}
+            onSubmit={handleCreate}
+          />
+        </MasterInlineForm>
       )}
+
+      <MasterTable
+        headers={[
+          { label: "Tray Type" },
+          { label: "Description" },
+          { label: "Packaging" },
+          { label: "Status", align: "center" },
+        ]}
+        hasActions
+        empty={activeRules.length === 0}
+        emptyMessage="No tray types configured."
+      >
+        {activeRules.map((rule) => (
+          <React.Fragment key={rule.id}>
+            <MasterTableRow>
+              <MasterTableCell className="font-medium">
+                {rule.master_tray_type.color}
+              </MasterTableCell>
+
+              <MasterTableCell className="text-muted-foreground">
+                {rule.master_tray_type.description || "—"}
+              </MasterTableCell>
+
+              <MasterTableCell className="text-muted-foreground">
+                {rule.applies_to_packaging ? "This packaging" : "All packaging"}
+              </MasterTableCell>
+
+              <MasterTableCell align="center">
+                <MasterStatusBadge active={rule.is_active} />
+              </MasterTableCell>
+
+              <MasterTableActions
+                entity="tray rule"
+                name={`${rule.master_tray_type.color} tray rule`}
+                onEdit={() =>
+                  setEditingRuleId(editingRuleId === rule.id ? null : rule.id)
+                }
+                onDelete={() => setRuleToDelete(rule)}
+                isDeleting={deleteTrayRule.isPending}
+              />
+            </MasterTableRow>
+
+            {editingRuleId === rule.id && (
+              <MasterTableRow>
+                <MasterTableCell colSpan={5} className="bg-muted/20">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleToggleActive(rule)}
+                    disabled={updateTrayRule.isPending}
+                  >
+                    {rule.is_active ? "Deactivate" : "Activate"}
+                  </Button>
+                </MasterTableCell>
+              </MasterTableRow>
+            )}
+          </React.Fragment>
+        ))}
+      </MasterTable>
+
+      <MasterConfirmDialog
+        open={ruleToDelete !== null}
+        title="Remove tray rule"
+        description="Remove this tray rule? This cannot be undone."
+        confirmLabel="Remove"
+        isPending={deleteTrayRule.isPending}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setRuleToDelete(null)}
+      />
     </MasterSection>
   );
 }

@@ -7,20 +7,22 @@ import type {
 
 export const DistributorProductRatesApi = {
   async getAll() {
-    const response = await http.get<DistributorProductRate[]>("/api/distributor-product-rates");
+    const response = await http.get<DistributorProductRate[]>(
+      "/api/distributor-product-rates",
+    );
     return response.data;
   },
 
   async getActive() {
     const response = await http.get<DistributorProductRate[]>(
-      "/api/distributor-product-rates/active"
+      "/api/distributor-product-rates/active",
     );
     return response.data;
   },
 
   async getById(id: number) {
     const response = await http.get<DistributorProductRate>(
-      `/api/distributor-product-rates/${id}`
+      `/api/distributor-product-rates/${id}`,
     );
     return response.data;
   },
@@ -28,7 +30,7 @@ export const DistributorProductRatesApi = {
   async create(data: CreateDistributorProductRateRequest) {
     const response = await http.post<DistributorProductRate>(
       "/api/distributor-product-rates",
-      data
+      data,
     );
     return response.data;
   },
@@ -36,7 +38,7 @@ export const DistributorProductRatesApi = {
   async update(id: number, data: UpdateDistributorProductRateRequest) {
     const response = await http.patch<DistributorProductRate>(
       `/api/distributor-product-rates/${id}`,
-      data
+      data,
     );
     return response.data;
   },

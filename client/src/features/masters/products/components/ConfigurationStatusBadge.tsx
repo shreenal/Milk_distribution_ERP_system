@@ -1,4 +1,5 @@
 import { AlertCircle, CheckCircle2, Clock } from "lucide-react";
+import { MasterStatusBadge } from "../../shared/components";
 
 import type {
   ProductConfiguration,
@@ -13,32 +14,28 @@ interface ConfigurationStatusBadgeProps {
 const statusConfig: Record<
   ConfigurationStatus,
   {
-    bg: string;
-    text: string;
+    variant: "default" | "secondary" | "destructive";
     icon: typeof CheckCircle2;
     label: string;
     description: string;
   }
 > = {
   READY: {
-    bg: "bg-green-100",
-    text: "text-green-800",
+    variant: "default",
     icon: CheckCircle2,
     label: "Configured",
     description: "Product is ready for use",
   },
 
   PARTIAL: {
-    bg: "bg-yellow-100",
-    text: "text-yellow-800",
+    variant: "secondary",
     icon: Clock,
     label: "Incomplete",
     description: "Missing some configuration",
   },
 
   UNCONFIGURED: {
-    bg: "bg-red-100",
-    text: "text-red-800",
+    variant: "destructive",
     icon: AlertCircle,
     label: "Not Configured",
     description: "Configuration needed",
@@ -56,12 +53,11 @@ export function ConfigurationStatusBadge({
 
   return (
     <div className="space-y-1">
-      <div
-        className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-sm font-medium ${config.bg} ${config.text}`}
-      >
-        <Icon className="size-4" />
-        {config.label}
-      </div>
+      <MasterStatusBadge
+        variant={config.variant}
+        label={config.label}
+        icon={<Icon />}
+      />
 
       {showDetails && status.issues.length > 0 && (
         <div className="mt-2 space-y-1 border-l-2 border-current pl-2 text-xs text-muted-foreground">

@@ -77,6 +77,15 @@ export class AuthCookieService {
     }
   }
 
+  // M-4: secure by default in production. An env value is read as text ("false" is false).
+  private isSecureCookie(): boolean {
+    const raw = this.config.get<string | boolean>('REFRESH_COOKIE_SECURE');
+    if (raw === undefined || raw === '') {
+      return process.env.NODE_ENV === 'production';
+    }
+    return String(raw).toLowerCase() === 'true';
+  }
+
   private baseOptions(): CookieOptions {
     const sameSite = this.config.get<SameSite>(
       'REFRESH_COOKIE_SAMESITE',
@@ -86,10 +95,7 @@ export class AuthCookieService {
     return {
       httpOnly: true,
       // Browsers reject SameSite=None cookies that are not Secure.
-      secure:
-        sameSite === 'none'
-          ? true
-          : this.config.get<boolean>('REFRESH_COOKIE_SECURE', false),
+      secure: sameSite === 'none' ? true : this.isSecureCookie(),
       sameSite,
       path: REFRESH_COOKIE_PATH,
     };

@@ -19,6 +19,7 @@ export interface ClientStatementRow {
 export interface ClientStatementProduct {
   productId: number;
   productName: string;
+  orderUnitName: string;
 }
 
 export interface ClientStatementTotals {
@@ -53,4 +54,7 @@ export interface ClientStatementReport {
   rows: ClientStatementRow[];
 
   totals: ClientStatementTotals;
+
+  // Figures of these sale dates are not final yet (paper is REOPENED).
+  reopenedSaleDates: string[];
 }

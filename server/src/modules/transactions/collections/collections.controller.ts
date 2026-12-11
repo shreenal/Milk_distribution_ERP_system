@@ -60,6 +60,7 @@ export class CollectionsController {
       SupplyCategory.MILK,
       dto,
       req.user.role,
+      req.user.id,
     );
   }
 
@@ -79,6 +80,7 @@ export class CollectionsController {
       SupplyCategory.NON_MILK,
       dto,
       req.user.role,
+      req.user.id,
     );
   }
 
@@ -98,6 +100,7 @@ export class CollectionsController {
       SupplyCategory.MILK,
       dto,
       req.user.role,
+      req.user.id,
     );
   }
 
@@ -117,6 +120,7 @@ export class CollectionsController {
       SupplyCategory.NON_MILK,
       dto,
       req.user.role,
+      req.user.id,
     );
   }
 
@@ -136,6 +140,7 @@ export class CollectionsController {
       SupplyCategory.MILK,
       dto,
       req.user.role,
+      req.user.id,
     );
   }
 
@@ -155,6 +160,7 @@ export class CollectionsController {
       SupplyCategory.NON_MILK,
       dto,
       req.user.role,
+      req.user.id,
     );
   }
 }

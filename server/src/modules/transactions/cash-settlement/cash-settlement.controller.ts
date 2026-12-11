@@ -5,8 +5,10 @@ import {
   HttpCode,
   Param,
   Post,
+  Req,
   UseGuards,
 } from '@nestjs/common';
+import type { Request } from 'express';
 
 import { CashSettlementService } from './cash-settlement.service.js';
 
@@ -23,7 +25,7 @@ import { RolesGuard } from '../auth/roles.guard.js';
 import { ParseIdPipe } from '../../../common/pipes/parse-id.pipe.js';
 import { Roles } from '../auth/roles.decorator.js';
 import { Throttle } from '@nestjs/throttler';
-
+type AuthRequest = Request & { user: { id: number } };
 @Controller('cash-settlement')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class CashSettlementController {
@@ -48,8 +50,13 @@ export class CashSettlementController {
 
     @Body()
     dto: SaveRouteExpensesDto,
+    @Req() req: AuthRequest,
   ) {
-    return this.cashSettlementService.saveRouteExpensesService(paperId, dto);
+    return this.cashSettlementService.saveRouteExpensesService(
+      paperId,
+      dto,
+      req.user.id,
+    );
   }
 
   @Post(':paperId/route-denominations')
@@ -62,10 +69,12 @@ export class CashSettlementController {
 
     @Body()
     dto: SaveRouteDenominationsDto,
+    @Req() req: AuthRequest,
   ) {
     return this.cashSettlementService.saveRouteDenominationsService(
       paperId,
       dto,
+      req.user.id,
     );
   }
 
@@ -79,10 +88,12 @@ export class CashSettlementController {
 
     @Body()
     dto: SaveDirectCollectionsDto,
+    @Req() req: AuthRequest,
   ) {
     return this.cashSettlementService.saveDirectCollectionsService(
       paperId,
       dto,
+      req.user.id,
     );
   }
 
@@ -96,7 +107,12 @@ export class CashSettlementController {
 
     @Body()
     dto: SaveBankDepositsDto,
+    @Req() req: AuthRequest,
   ) {
-    return this.cashSettlementService.saveBankDepositsService(paperId, dto);
+    return this.cashSettlementService.saveBankDepositsService(
+      paperId,
+      dto,
+      req.user.id,
+    );
   }
 }

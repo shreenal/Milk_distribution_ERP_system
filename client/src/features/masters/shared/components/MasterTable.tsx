@@ -1,5 +1,16 @@
 import type { ReactNode } from "react";
 
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/shared/components/ui/table";
+
+import { MasterEmptyState } from "./MasterEmptyState";
+
 export type MasterTableColumn = {
   label: ReactNode;
   align?: "left" | "center" | "right";
@@ -9,6 +20,8 @@ export type MasterTableColumn = {
 interface MasterTableProps {
   headers: MasterTableColumn[];
   children: ReactNode;
+  /** Appends the standard centered "Actions" column. Pair with MasterTableActions. */
+  hasActions?: boolean;
   empty?: boolean;
   emptyMessage?: string;
 }
@@ -19,49 +32,51 @@ const alignmentClasses = {
   right: "text-right",
 };
 
+const actionsColumn: MasterTableColumn = {
+  label: "Actions",
+  align: "center",
+  className: "w-[140px]",
+};
+
 export function MasterTable({
   headers,
   children,
+  hasActions = false,
   empty = false,
   emptyMessage = "No records found.",
 }: MasterTableProps) {
+  const columns = hasActions ? [...headers, actionsColumn] : headers;
+
   return (
-    <div className="overflow-hidden rounded-xl border bg-background">
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b bg-muted">
-              {headers.map((header, index) => {
-                const align = header.align ?? "left";
+    <div className="overflow-hidden rounded-lg border">
+      <Table>
+        <TableHeader>
+          <TableRow className="bg-muted hover:bg-muted">
+            {columns.map((column, index) => (
+              <TableHead
+                key={index}
+                className={`h-auto px-4 py-3 ${
+                  alignmentClasses[column.align ?? "left"]
+                } ${column.className ?? ""}`}
+              >
+                {column.label}
+              </TableHead>
+            ))}
+          </TableRow>
+        </TableHeader>
 
-                return (
-                  <th
-                    key={index}
-                    className={`px-4 py-3 font-medium ${alignmentClasses[align]}`}
-                  >
-                    {header.label}
-                  </th>
-                );
-              })}
-            </tr>
-          </thead>
-
-          <tbody>
-            {empty ? (
-              <tr>
-                <td
-                  colSpan={headers.length}
-                  className="px-4 py-10 text-center text-muted-foreground"
-                >
-                  {emptyMessage}
-                </td>
-              </tr>
-            ) : (
-              children
-            )}
-          </tbody>
-        </table>
-      </div>
+        <TableBody>
+          {empty ? (
+            <TableRow className="hover:bg-transparent">
+              <TableCell colSpan={columns.length} className="p-0">
+                <MasterEmptyState description={emptyMessage} />
+              </TableCell>
+            </TableRow>
+          ) : (
+            children
+          )}
+        </TableBody>
+      </Table>
     </div>
   );
 }

@@ -12,6 +12,8 @@ dist
 dist-ssr
 *.local
 dist-electron
+release/
+release-test/
 
 # Editor directories and files
 .vscode/*
@@ -23,3 +25,11 @@ dist-electron
 *.njsproj
 *.sln
 *.sw?
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Vite / local tooling
+.vite/

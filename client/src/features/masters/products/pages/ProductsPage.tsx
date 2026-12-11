@@ -1,26 +1,36 @@
 import { useState } from "react";
-
-import { useProducts } from "../queries/useProducts";
-import { useProductConfiguration } from "../queries/useProducts";
-
 import { Button } from "@/shared/components/ui/button";
-import { Plus } from "lucide-react";
+import { getApiErrorMessage } from "@/shared/api/error";
 
-import { MasterPageHeader } from "../../shared/components/MasterPageHeader";
-import { MasterSearch } from "../../shared/components/MasterSearch";
+import { useProducts, useProductConfiguration } from "../queries/useProducts";
+import { useDeleteProduct } from "../mutations/useDeleteProduct";
+
+import {
+  MasterAddButton,
+  MasterConfirmDialog,
+  MasterPageHeader,
+  MasterPageState,
+  MasterSearch,
+  MasterSection,
+} from "../../shared/components";
 import ProductsTable from "../components/ProductsTable";
 import ProductModal from "../components/ProductModal";
 import { ProductConfigurationView } from "../components/ProductConfigurationView";
-import { MasterSection } from "../../shared/components";
+
+import type { ProductWithRelations } from "../types/products.types";
 
 export default function ProductsPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingProduct, setEditingProduct] = useState<number | null>(null);
-  const [configurationProductId, setConfigurationProductId] =
-    useState<number | null>(null);
+  const [editingProductId, setEditingProductId] = useState<number | null>(null);
+  const [configurationProductId, setConfigurationProductId] = useState<
+    number | null
+  >(null);
+  const [productToDelete, setProductToDelete] =
+    useState<ProductWithRelations | null>(null);
   const [search, setSearch] = useState("");
 
-  const { data, isLoading, error } = useProducts();
+  const { data, isLoading, isError, isFetching, error, refetch } =
+    useProducts();
 
   const {
     data: configuration,
@@ -28,36 +38,47 @@ export default function ProductsPage() {
     error: configurationError,
   } = useProductConfiguration(configurationProductId);
 
-  const filteredProducts = (data ?? []).filter((product) => {
-    const query = search.toLowerCase();
+  const deleteProduct = useDeleteProduct();
 
-    return (
-      product.code.toLowerCase().includes(query) ||
-      String(product.brand_id).includes(query)
-    );
+  const products = data ?? [];
+
+  const filteredProducts = products.filter((product) => {
+    const term = search.trim().toLowerCase();
+
+    if (!term) {
+      return true;
+    }
+
+    return [
+      product.code,
+      product.master_brand.name,
+      product.master_product_group.name,
+      product.master_product_type?.name,
+      product.master_packaging_type?.name,
+    ].some((value) => (value ?? "").toLowerCase().includes(term));
   });
 
-  const handleOpenModal = () => {
-    setEditingProduct(null);
-    setIsModalOpen(true);
-  };
-
-  const handleEditProduct = (id: number) => {
-    setEditingProduct(id);
-    setIsModalOpen(true);
-  };
-
-  const handleViewConfiguration = (id: number) => {
-    setConfigurationProductId(id);
-  };
-
-  const handleCloseConfiguration = () => {
-    setConfigurationProductId(null);
-  };
-
-  const handleCloseModal = () => {
+  const closeModal = () => {
     setIsModalOpen(false);
-    setEditingProduct(null);
+    setEditingProductId(null);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!productToDelete) {
+      return;
+    }
+
+    try {
+      await deleteProduct.mutateAsync(productToDelete.id);
+
+      if (configurationProductId === productToDelete.id) {
+        setConfigurationProductId(null);
+      }
+    } catch {
+      // Error toast is shown by the mutation hook.
+    } finally {
+      setProductToDelete(null);
+    }
   };
 
   return (
@@ -65,10 +86,25 @@ export default function ProductsPage() {
       <MasterPageHeader
         title="Products"
         description="Manage product catalog"
+        // action={
+        //   <Button
+        //     onClick={() => {
+        //       setEditingProductId(null);
+        //       setIsModalOpen(true);
+        //     }}
+        //   >
+        //     <Plus className="mr-2 size-4" />
+        //     Add Product
+        //   </Button>
+        //   }
         action={
-          <Button onClick={handleOpenModal}>
-            Add Product
-          </Button>
+          <MasterAddButton
+            label="Add Product"
+            onClick={() => {
+              setEditingProductId(null);
+              setIsModalOpen(true);
+            }}
+          />
         }
       />
 
@@ -78,24 +114,49 @@ export default function ProductsPage() {
         placeholder="Search products..."
       />
 
-      {isLoading ? (
+      {/* {isLoading ? (
         <div className="p-6 text-center text-muted-foreground">
           Loading products...
         </div>
-      ) : error ? (
-        <div className="p-6 text-center text-destructive">
-          Error loading products
+      ) : isError && !data ? (
+        <div className="space-y-3 p-6 text-center">
+          <p className="text-destructive">
+            {getApiErrorMessage(error, "Failed to load products.")}
+          </p>
+
+          <Button
+            variant="outline"
+            onClick={() => refetch()}
+            disabled={isFetching}
+          >
+            Retry
+          </Button>
         </div>
-      ) : (
+      ) : ( */}
+      <MasterPageState
+        isLoading={isLoading}
+        isError={isError && !data}
+        error={error}
+        loadingMessage="Loading products..."
+        errorMessage="Failed to load products."
+        onRetry={() => refetch()}
+        isRetrying={isFetching}
+      >
         <ProductsTable
           products={filteredProducts}
-          onEdit={handleEditProduct}
-          onViewConfiguration={handleViewConfiguration}
-          onDelete={() => {
-            // Refresh list after delete
+          onEdit={(id) => {
+            setEditingProductId(id);
+            setIsModalOpen(true);
           }}
+          onViewConfiguration={setConfigurationProductId}
+          onDelete={(id) =>
+            setProductToDelete(
+              products.find((product) => product.id === id) ?? null,
+            )
+          }
+          isDeleting={deleteProduct.isPending}
         />
-      )}
+      </MasterPageState>
 
       {configurationProductId !== null && (
         <MasterSection
@@ -104,7 +165,7 @@ export default function ProductsPage() {
           action={
             <Button
               variant="outline"
-              onClick={handleCloseConfiguration}
+              onClick={() => setConfigurationProductId(null)}
             >
               Close
             </Button>
@@ -116,20 +177,30 @@ export default function ProductsPage() {
             </div>
           ) : configurationError ? (
             <div className="p-6 text-center text-destructive">
-              Error loading product configuration
+              {getApiErrorMessage(
+                configurationError,
+                "Error loading product configuration",
+              )}
             </div>
           ) : configuration ? (
-            <ProductConfigurationView
-              configuration={configuration}
-            />
+            <ProductConfigurationView configuration={configuration} />
           ) : null}
         </MasterSection>
       )}
 
       <ProductModal
         isOpen={isModalOpen}
-        onClose={handleCloseModal}
-        productId={editingProduct}
+        onClose={closeModal}
+        productId={editingProductId}
+      />
+
+      <MasterConfirmDialog
+        open={productToDelete !== null}
+        title="Delete product"
+        description={`Delete "${productToDelete?.code ?? ""}"? This cannot be undone. A product that is linked to distributors, rates, orders or purchases cannot be deleted; mark it inactive instead.`}
+        isPending={deleteProduct.isPending}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setProductToDelete(null)}
       />
     </div>
   );

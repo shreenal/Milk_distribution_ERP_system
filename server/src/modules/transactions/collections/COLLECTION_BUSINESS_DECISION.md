@@ -12,16 +12,16 @@ Decision IDs (`CD-n`) are stable. Cite them in code comments, PRs and reviews. S
 
 ## 0. Glossary
 
-| Term | Meaning |
-|---|---|
-| Collection row | One `client_collection` record: money received from one client, on one sheet, for one category. Unique on (sheet, client, category). |
-| Category | `MILK` or `NON_MILK`. Taken from the URL, never from the body. A client buying both has two rows per sheet. |
-| Phase | Night (employee), Morning (employee), Admin (admin). Each phase owns its own columns and never writes another phase's columns. |
-| Office cash collection | Cash collected at the office desk during the night phase. Formerly "office amount given" (CD-1.2). |
-| Concurrency token | `order_sheet.collections_updated_at`, exposed as `collectionsUpdatedAt` / sent as `expectedUpdatedAt`. One token per sheet, shared by all phases and both categories. |
-| Submitted row | One entry in a save request's `entries`. |
-| Blank | `null`, `""` or an omitted amount field. |
-| Historical client | A client who already has a collection row on this sheet + category, even if since deactivated, moved or de-authorized. |
+| Term                   | Meaning                                                                                                                                                               |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Collection row         | One `client_collection` record: money received from one client, on one sheet, for one category. Unique on (sheet, client, category).                                  |
+| Category               | `MILK` or `NON_MILK`. Taken from the URL, never from the body. A client buying both has two rows per sheet.                                                           |
+| Phase                  | Night (employee), Morning (employee), Admin (admin). Each phase owns its own columns and never writes another phase's columns.                                        |
+| Office cash collection | Cash collected at the office desk during the night phase. Formerly "office amount given" (CD-1.2).                                                                    |
+| Concurrency token      | `order_sheet.collections_updated_at`, exposed as `collectionsUpdatedAt` / sent as `expectedUpdatedAt`. One token per sheet, shared by all phases and both categories. |
+| Submitted row          | One entry in a save request's `entries`.                                                                                                                              |
+| Blank                  | `null`, `""` or an omitted amount field.                                                                                                                              |
+| Historical client      | A client who already has a collection row on this sheet + category, even if since deactivated, moved or de-authorized.                                                |
 
 ---
 
@@ -29,11 +29,11 @@ Decision IDs (`CD-n`) are stable. Cite them in code comments, PRs and reviews. S
 
 **CD-1.1** A collection row holds five amounts, split by phase:
 
-| Phase | Who | Columns |
-|---|---|---|
-| Night | Employee | `office_cash_collection` |
-| Morning | Employee | `cash_collection`, `cheque_collection` |
-| Admin | Admin | `online_collection` (UPI), `bank_deposit` |
+| Phase   | Who      | Columns                                   |
+| ------- | -------- | ----------------------------------------- |
+| Night   | Employee | `office_cash_collection`                  |
+| Morning | Employee | `cash_collection`, `cheque_collection`    |
+| Admin   | Admin    | `online_collection` (UPI), `bank_deposit` |
 
 All are `Decimal(12,2)`, default 0.
 
@@ -43,7 +43,7 @@ All are `Decimal(12,2)`, default 0.
 
 **CD-1.4** Collections only records money. It never reads order quantities or bills and never checks that collected amounts are less than or equal to a bill. Any amount within CD-5 is accepted.
 
-**CD-1.5** There is no delete. A row can only be overwritten (for example with zeros). No audit or history table exists or is required for now.
+**CD-1.5** There is no delete. A row can only be overwritten (for example with zeros). **Amended (H-3):** every save that changes something writes one `change_audit_log` row in the same transaction (entity `order_sheet`, the sheet, the paper, the acting user, `COLLECTIONS_SAVED`, category, columns, the changed rows and their previous values). No-op saves write nothing (CD-9.4). There is still no per-row history table; the log is the history.
 
 ---
 
@@ -51,21 +51,22 @@ All are `Decimal(12,2)`, default 0.
 
 **CD-2.0 Status matrix (binding; answered by the workflow service):**
 
-| Paper status | Night save | Morning save | Admin save |
-|---|---|---|---|
-| DRAFT | Yes | No | No |
-| NIGHT_SUBMITTED | Yes | Yes | No |
-| MORNING_SUBMITTED | No | No | Yes |
-| FINALIZED | No | No | No |
-| REOPENED | Yes | Yes | Yes |
+| Paper status      | Night save | Morning save | Admin save |
+| ----------------- | ---------- | ------------ | ---------- |
+| DRAFT             | Yes        | No           | No         |
+| NIGHT_SUBMITTED   | Yes        | Yes          | No         |
+| MORNING_SUBMITTED | No         | No           | Yes        |
+| FINALIZED         | No         | No           | No         |
+| REOPENED          | Yes        | Yes          | Yes        |
 
 Reopening re-opens all three phases. Admins may use employee endpoints through the role hierarchy. Employees cannot call admin endpoints (403).
 
-**CD-2.1 Blank = 0 inside a submitted row (binding).** In a submitted row, a blank amount is stored as 0. Employees only fill in clients who actually paid. The frontend never has to type `0`. The frontend always sends the complete phase row for each client it edits (CD-8.3), so a blank cell is a cleared cell, never an omitted field. *(Q3.)*
+**CD-2.1 Blank = 0 inside a submitted row (binding).** In a submitted row, a blank amount is stored as 0. Employees only fill in clients who actually paid. The frontend never has to type `0`. The frontend always sends the complete phase row for each client it edits (CD-8.3), so a blank cell is a cleared cell, never an omitted field. _(Q3.)_
 
-**CD-2.2 A row for a client with no stored row creates nothing if every amount in it is 0.** Only a positive amount creates a row. This keeps empty rows out of the table, and a client only becomes "historical" once real money exists. Such a row is ignored entirely: no client rule (CD-6.2) is applied to it, so an inactive, moved, de-authorized or unknown client id in an all-zero row is not an error (as Orders OD-6.5d). *(Q2.)*
+**CD-2.2 A row for a client with no stored row creates nothing if every amount in it is 0.** Only a positive amount creates a row. This keeps empty rows out of the table, and a client only becomes "historical" once real money exists. Such a row is ignored entirely: no client rule (CD-6.2) is applied to it, so an inactive, moved, de-authorized or unknown client id in an all-zero row is not an error (as Orders OD-6.5d). _(Q2.)_
 
 **CD-2.3 Status error messages (all 400):**
+
 - Night: `Night collections cannot be edited in the current workflow state`
 - Morning: `Cannot edit morning collections when paper is <STATUS>. Allowed statuses: NIGHT_SUBMITTED, REOPENED`
 - Admin: `Admin collections cannot be edited in current workflow state`
@@ -85,12 +86,13 @@ The raw order-sheet row is never returned. `collectionsUpdatedAt` is the concurr
 **CD-3.4 Row content.** A client with no stored row shows all amounts 0 and `collectionId: null`. Null means "never saved".
 
 **CD-3.5 Calculations** (exact decimals, 2-decimal half-up, computed on read, never stored):
+
 - Employee total = office cash + cash + cheque
 - Admin total = online + bank deposit
 - Grand total = employee total + admin total
 - Grid totals are column sums plus `totalClients`.
 
-**CD-3.6 Sorting.** Clients sort by client code, then by name. A client with no code sorts after all clients that have one, ordered by name among themselves. The comparison is natural (numbers inside a code or name compare by value, so `C9` sorts before `C10`) and case-insensitive, in a fixed locale (`en`) so the order does not depend on the server. *(Q11.)*
+**CD-3.6 Sorting.** Clients sort by client code, then by name. A client with no code sorts after all clients that have one, ordered by name among themselves. The comparison is natural (numbers inside a code or name compare by value, so `C9` sorts before `C10`) and case-insensitive, in a fixed locale (`en`) so the order does not depend on the server. _(Q11.)_
 
 **CD-3.7 Columns.** Client Code, Client Name, Night (Office Cash Collection), Morning (Cash, Cheque), Total (Employee), Admin (Online (UPI), Bank Deposit), Total (Admin), Grand Total.
 
@@ -100,7 +102,7 @@ The raw order-sheet row is never returned. `collectionsUpdatedAt` is the concurr
 
 ## 4. Save Responses
 
-**CD-4.1** Every successful save returns `{ success, changed, message, collectionsUpdatedAt, totals }`. `changed` is `true` when data was written and the token advanced and `false` for a no-op (CD-9.4), as in Cash Settlement (CS-11.1). *(Q14.)*
+**CD-4.1** Every successful save returns `{ success, changed, message, collectionsUpdatedAt, totals }`. `changed` is `true` when data was written and the token advanced and `false` for a no-op (CD-9.4), as in Cash Settlement (CS-11.1). _(Q14.)_
 
 **CD-4.2** `collectionsUpdatedAt` is the new token if data changed, or the unchanged current token for a no-op (CD-9.4). `totals` are the recalculated totals of the saved category's grid, rebuilt from stored data after the write, projected per CD-3.8. The frontend replaces its token and totals without a GET. Row-level totals are not returned.
 
@@ -127,11 +129,12 @@ The raw order-sheet row is never returned. `collectionsUpdatedAt` is the concurr
 **CD-6.1 Partial saves (as in Orders).** Only submitted rows are processed. Clients not in the request are never touched, and nothing is deleted by omission. Stored rows are compared with the submitted rows by client, and only rows that would change something are written. The write is one bulk `INSERT ... ON CONFLICT (sheet, client, category) DO UPDATE` (the same upsert Orders and Client Trays use), restricted to the columns of the current phase. It never deletes.
 
 **CD-6.2 Historical clients (as in Orders OD-6.5).**
+
 - A submitted client who already has a row on this sheet + category may be updated even if since deactivated, moved or de-authorized. Live checks are not applied.
-- A submitted client with no row AND at least one positive amount must be active, in this sheet's group and authorized for the category. Otherwise 400 `Client <id> does not belong to <CATEGORY> category.` An all-zero row for a client with no row is ignored and never checked (CD-2.2). *(Q2.)*
+- A submitted client with no row AND at least one positive amount must be active, in this sheet's group and authorized for the category. Otherwise 400 `Client <id> does not belong to <CATEGORY> category.` An all-zero row for a client with no row is ignored and never checked (CD-2.2). _(Q2.)_
 - One failing row fails the whole request and nothing is saved.
 
-**CD-6.3 Atomic.** Each save is one serializable transaction with up to 3 total attempts on a serialization conflict, then 409 `Your request conflicted with another update and could not be completed. Please retry.` A transaction that exceeds its time limit (10 s) saves nothing and returns 409 `The request took too long and nothing was saved. Please retry.` This is accepted as is. *(Q8.)*
+**CD-6.3 Atomic.** Each save is one serializable transaction with up to 3 total attempts on a serialization conflict, then 409 `Your request conflicted with another update and could not be completed. Please retry.` A transaction that exceeds its time limit (10 s) saves nothing and returns 409 `The request took too long and nothing was saved. Please retry.` This is accepted as is. _(Q8.)_
 
 **CD-6.4 Check order inside the transaction:** sheet exists (404) -> status allows the phase (400) -> token matches (409) -> client rules for new rows that carry a positive amount (400) -> diff -> token advance (only if changes; also Cash Settlement's token when a cash amount changed, CD-7.2) -> write -> rebuild totals.
 
@@ -198,14 +201,14 @@ These are client-side requirements; the backend cannot enforce them. Verified ag
 
 ## 11. HTTP Status Conventions
 
-| Situation | Status |
-|---|---|
-| Invalid shape, range, precision, duplicate client, client not valid for category, status does not allow the phase | 400 |
-| Missing `expectedUpdatedAt`, malformed token | 400 |
-| Sheet not found | 404 |
-| Stale token, serialization retry exhausted | 409 |
-| Not authenticated / lacks role (employee calling admin-save) | 401 / 403 |
-| Throttled (each of the six save endpoints is limited to 10 per minute per user, counted separately per endpoint; Q7) | 429 |
+| Situation                                                                                                            | Status    |
+| -------------------------------------------------------------------------------------------------------------------- | --------- |
+| Invalid shape, range, precision, duplicate client, client not valid for category, status does not allow the phase    | 400       |
+| Missing `expectedUpdatedAt`, malformed token                                                                         | 400       |
+| Sheet not found                                                                                                      | 404       |
+| Stale token, serialization retry exhausted                                                                           | 409       |
+| Not authenticated / lacks role (employee calling admin-save)                                                         | 401 / 403 |
+| Throttled (each of the six save endpoints is limited to 10 per minute per user, counted separately per endpoint; Q7) | 429       |
 
 **CD-11.1 Success status (binding; Q6).** All six save endpoints answer 200, as Orders does (not 201).
 
@@ -225,15 +228,15 @@ These are client-side requirements; the backend cannot enforce them. Verified ag
 
 **CD-13.1 Comparison (verified in code).**
 
-| Aspect | Client Trays | Orders | Collections follows |
-|---|---|---|---|
-| What the user submits | Only returns. The server calculates the rest | Sparse entries typed by the user | Orders: amounts typed by the user |
-| Write scope | Rebuilds the sheet's complete ledger every save | Only the submitted, processed entries | Orders |
-| Rows not in the request | Deleted if not in the recalculated ledger (CT-7.3) | Untouched | Orders. Collections has no delete (CD-1.5) |
-| Write mechanism | Delete obsolete rows, then bulk `INSERT ... ON CONFLICT` | Bulk `INSERT ... ON CONFLICT` | Bulk `INSERT ... ON CONFLICT` (both agree) |
-| Token | Mandatory, `touchIfTokenMatches`, advanced on every save | Mandatory, compared first, advanced only if data changes (OD-12.8) | Orders. Required by the no-advance-on-no-op rule (CD-9.4) |
-| Save response | New token | New token | New token plus totals and `changed` |
-| Unknown fields | Stripped (CT-4.5) | Rejected (OD-5.5) | Rejected (global validation) |
+| Aspect                  | Client Trays                                             | Orders                                                             | Collections follows                                       |
+| ----------------------- | -------------------------------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------- |
+| What the user submits   | Only returns. The server calculates the rest             | Sparse entries typed by the user                                   | Orders: amounts typed by the user                         |
+| Write scope             | Rebuilds the sheet's complete ledger every save          | Only the submitted, processed entries                              | Orders                                                    |
+| Rows not in the request | Deleted if not in the recalculated ledger (CT-7.3)       | Untouched                                                          | Orders. Collections has no delete (CD-1.5)                |
+| Write mechanism         | Delete obsolete rows, then bulk `INSERT ... ON CONFLICT` | Bulk `INSERT ... ON CONFLICT`                                      | Bulk `INSERT ... ON CONFLICT` (both agree)                |
+| Token                   | Mandatory, `touchIfTokenMatches`, advanced on every save | Mandatory, compared first, advanced only if data changes (OD-12.8) | Orders. Required by the no-advance-on-no-op rule (CD-9.4) |
+| Save response           | New token                                                | New token                                                          | New token plus totals and `changed`                       |
+| Unknown fields          | Stripped (CT-4.5)                                        | Rejected (OD-5.5)                                                  | Rejected (global validation)                              |
 
 **CD-13.2 Why not Client Trays.** Its pattern is "recompute everything, replace the set". That is right for a derived ledger and wrong here: a collection save for 5 clients must not remove or reset the other 40, and the module has no delete.
 
@@ -273,66 +276,66 @@ These are client-side requirements; the backend cannot enforce them. Verified ag
 
 ## 15. Traceability and Change Log
 
-| Source decision | Applied as |
-|---|---|
-| 1 | CD-9.1 |
-| 2, 24 | CD-1.3, CD-5.4 |
-| 3 | CD-3.3, CD-6.2 |
-| 4, 22 | CD-4.1, CD-4.2 |
-| 5, 10, 26 | CD-5.2, CD-5.3 |
-| 6, 7, 12 | CD-6.1, CD-13 (bulk upsert by key, no audit table) |
-| 9 | CD-2.1, CD-2.2 |
-| 11 | CD-1.2 |
-| 13, 14, 15, 16 | CD-12.1, CD-3.8, CD-2.0, CD-1.5 |
-| 17 | CD-9.4 |
-| 18 | CD-3.1 |
-| 19 | CD-3.2, CD-11 |
-| 20 | CD-2.3 |
-| 21 | CD-3.6 |
-| 23 | CD-6.1, CD-14.4 |
-| 25 | CD-10.2 |
+| Source decision | Applied as                                         |
+| --------------- | -------------------------------------------------- |
+| 1               | CD-9.1                                             |
+| 2, 24           | CD-1.3, CD-5.4                                     |
+| 3               | CD-3.3, CD-6.2                                     |
+| 4, 22           | CD-4.1, CD-4.2                                     |
+| 5, 10, 26       | CD-5.2, CD-5.3                                     |
+| 6, 7, 12        | CD-6.1, CD-13 (bulk upsert by key, no audit table) |
+| 9               | CD-2.1, CD-2.2                                     |
+| 11              | CD-1.2                                             |
+| 13, 14, 15, 16  | CD-12.1, CD-3.8, CD-2.0, CD-1.5                    |
+| 17              | CD-9.4                                             |
+| 18              | CD-3.1                                             |
+| 19              | CD-3.2, CD-11                                      |
+| 20              | CD-2.3                                             |
+| 21              | CD-3.6                                             |
+| 23              | CD-6.1, CD-14.4                                    |
+| 25              | CD-10.2                                            |
 
-| ID | Type | Summary |
-|---|---|---|
-| CD-1.2 / 1.3 | Changed | Field renamed, remarks removed |
-| CD-2.1 / 2.2 | Changed | Blank = 0 in submitted rows, all-zero new rows create nothing |
-| CD-2.3 | Changed | Morning-edit error states the status and allowed statuses |
-| CD-3.1 / 3.2 | Changed | Lean GET payload, token as top-level `collectionsUpdatedAt`, 404 for missing sheet |
-| CD-3.6 | Changed | Sort by code, then name, codeless clients last |
-| CD-3.8 | Changed | Admin columns projected out for non-admins |
-| CD-4 | Changed | Save returns token and totals |
-| CD-5 | Changed | Strict 2-decimal, capped, blank allowed |
-| CD-6.2 | Changed | Historical clients updatable on bulk saves, live rules only for new rows |
-| CD-9.1 / 9.4 | Changed | Token mandatory (explicit null for first save), no-op saves keep the token |
-| CD-6.1 / 13 | Changed | Write is a bulk `ON CONFLICT` upsert of changed rows only, chosen after comparing Orders and Client Trays |
-| CD-5.4 | Changed | `clientId` capped at 2147483647 (prevents a database overflow 500) |
-| CD-2.2 / 6.2 / 6.4 | Changed | An all-zero row for a client with no stored row is ignored before any client rule (Q2) |
-| CD-4.1 | Changed | Save response carries `changed` (Q14) |
-| CD-3.6 | Changed | Natural, case-insensitive client sort in a fixed locale (Q11) |
-| CD-7 | New | Link to Cash Settlement: route cash is `cash_collection` only (Q5); a changed cash amount advances Cash Settlement's token (Q4) |
-| CD-8 | New | Frontend contract, including no refetch on focus or reconnect (Q15) |
-| CD-9.6 / 9.7 | Documented | Lost-response retry is 409 (Q9); token format (Q10) |
-| CD-6.3 / 11 / 11.1 / 12.3 | Documented / Changed | Timeout 409 (Q8); throttle per endpoint (Q7); saves answer 200 (Q6); no per-group scoping (Q1) |
-| CD-14 | Changed | CD-14.2, 14.4, 14.6, 14.9 resolved; CD-14.10 and 14.11 opened |
-| CD-5.5 | Clarified | A duplicated client id is listed once in the message (D-16 fixed after the automated test run) |
-| CD-7.3 | Changed | PA-8.11 and CS-10.3 amendments applied |
+| ID                        | Type                 | Summary                                                                                                                         |
+| ------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| CD-1.2 / 1.3              | Changed              | Field renamed, remarks removed                                                                                                  |
+| CD-2.1 / 2.2              | Changed              | Blank = 0 in submitted rows, all-zero new rows create nothing                                                                   |
+| CD-2.3                    | Changed              | Morning-edit error states the status and allowed statuses                                                                       |
+| CD-3.1 / 3.2              | Changed              | Lean GET payload, token as top-level `collectionsUpdatedAt`, 404 for missing sheet                                              |
+| CD-3.6                    | Changed              | Sort by code, then name, codeless clients last                                                                                  |
+| CD-3.8                    | Changed              | Admin columns projected out for non-admins                                                                                      |
+| CD-4                      | Changed              | Save returns token and totals                                                                                                   |
+| CD-5                      | Changed              | Strict 2-decimal, capped, blank allowed                                                                                         |
+| CD-6.2                    | Changed              | Historical clients updatable on bulk saves, live rules only for new rows                                                        |
+| CD-9.1 / 9.4              | Changed              | Token mandatory (explicit null for first save), no-op saves keep the token                                                      |
+| CD-6.1 / 13               | Changed              | Write is a bulk `ON CONFLICT` upsert of changed rows only, chosen after comparing Orders and Client Trays                       |
+| CD-5.4                    | Changed              | `clientId` capped at 2147483647 (prevents a database overflow 500)                                                              |
+| CD-2.2 / 6.2 / 6.4        | Changed              | An all-zero row for a client with no stored row is ignored before any client rule (Q2)                                          |
+| CD-4.1                    | Changed              | Save response carries `changed` (Q14)                                                                                           |
+| CD-3.6                    | Changed              | Natural, case-insensitive client sort in a fixed locale (Q11)                                                                   |
+| CD-7                      | New                  | Link to Cash Settlement: route cash is `cash_collection` only (Q5); a changed cash amount advances Cash Settlement's token (Q4) |
+| CD-8                      | New                  | Frontend contract, including no refetch on focus or reconnect (Q15)                                                             |
+| CD-9.6 / 9.7              | Documented           | Lost-response retry is 409 (Q9); token format (Q10)                                                                             |
+| CD-6.3 / 11 / 11.1 / 12.3 | Documented / Changed | Timeout 409 (Q8); throttle per endpoint (Q7); saves answer 200 (Q6); no per-group scoping (Q1)                                  |
+| CD-14                     | Changed              | CD-14.2, 14.4, 14.6, 14.9 resolved; CD-14.10 and 14.11 opened                                                                   |
+| CD-5.5                    | Clarified            | A duplicated client id is listed once in the message (D-16 fixed after the automated test run)                                  |
+| CD-7.3                    | Changed              | PA-8.11 and CS-10.3 amendments applied                                                                                          |
 
 ### Review decisions of this version (Q1 to Q15)
 
-| Q | Decision | Applied as |
-|---|---|---|
-| 1 | Any employee, any group's sheet | CD-12.3 |
-| 2 | All-zero row for a client with no row is ignored, no client rule | CD-2.2, 6.2, 6.4 |
-| 3 | Blank = 0 stays; frontend always sends the full phase row | CD-2.1, 8.3, 14.4 |
-| 4 | A changed cash amount also advances Cash Settlement's token | CD-7.2 |
-| 5 | Office cash stays out of route cash | CD-7.1, 14.9 |
-| 6 | Saves answer 200 | CD-11.1 |
-| 7 | Throttle per endpoint, as is | CD-11 |
-| 8 | Timeout stays 409 | CD-6.3 |
-| 9 | Lost-response retry stays 409 | CD-9.6 |
-| 10 | Any parseable ISO-8601, mismatch 409 | CD-9.7 |
-| 11 | Natural, case-insensitive sort | CD-3.6 |
-| 12 | Cap stays a placeholder | CD-14.1 |
-| 13 | Nothing missing; gap closed by Sections 7 and 8 | CD-14.6 |
-| 14 | `changed` added to save responses | CD-4.1 |
-| 15 | Frontend reviewed; no refetch on focus or reconnect | CD-8 |
+| Q   | Decision                                                         | Applied as        |
+| --- | ---------------------------------------------------------------- | ----------------- |
+| 1   | Any employee, any group's sheet                                  | CD-12.3           |
+| 2   | All-zero row for a client with no row is ignored, no client rule | CD-2.2, 6.2, 6.4  |
+| 3   | Blank = 0 stays; frontend always sends the full phase row        | CD-2.1, 8.3, 14.4 |
+| 4   | A changed cash amount also advances Cash Settlement's token      | CD-7.2            |
+| 5   | Office cash stays out of route cash                              | CD-7.1, 14.9      |
+| 6   | Saves answer 200                                                 | CD-11.1           |
+| 7   | Throttle per endpoint, as is                                     | CD-11             |
+| 8   | Timeout stays 409                                                | CD-6.3            |
+| 9   | Lost-response retry stays 409                                    | CD-9.6            |
+| 10  | Any parseable ISO-8601, mismatch 409                             | CD-9.7            |
+| 11  | Natural, case-insensitive sort                                   | CD-3.6            |
+| 12  | Cap stays a placeholder                                          | CD-14.1           |
+| 13  | Nothing missing; gap closed by Sections 7 and 8                  | CD-14.6           |
+| 14  | `changed` added to save responses                                | CD-4.1            |
+| 15  | Frontend reviewed; no refetch on focus or reconnect              | CD-8              |

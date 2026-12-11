@@ -287,6 +287,7 @@ export async function twoSessionScene(
     data: {
       order_paper_id: s.sheet.paperId,
       group_id: g2.id,
+      group_name: g2.name,
       delivery_session: 'MORNING',
     },
   });

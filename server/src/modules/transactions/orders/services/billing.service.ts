@@ -15,6 +15,7 @@ import { ERROR_MESSAGES } from '../orders.constants.js';
 import { TrayCalculationService } from '../../../../common/calculators/tray-calculation.service.js';
 import { ProductTrayRule } from '../../../../types/tray.types.js';
 import { formatIsoDate } from '../../paper/paper-date.util.js';
+import { describeProduct } from '../../vehicle-allocation/vehicle-allocation.util.js';
 
 export type ExistingItemMap = Awaited<
   ReturnType<OrdersRepository['findSheetItemsByProductBatch']>
@@ -68,7 +69,7 @@ export class BillingService {
 
       if (existingItem) {
         resolutions.set(pairKey, {
-          distributorId: existingItem.product_link.distributor_id,
+          distributorId: existingItem.supplier_distributor_id,
           productLinkId: existingItem.product_link_id,
           isNew: false,
           viaFallback: false,
@@ -134,7 +135,8 @@ export class BillingService {
     );
 
     const ownerByClient = await this.ordersRepository.getClientOwnersBatch(
-      [...new Set(newPairsNeedingResolution.map((p) => p.clientId))],
+      // every row carries an owner now; for existing lines the upsert keeps the stored one (COALESCE)
+      [...new Set(activeEntries.map((e) => e.clientId))],
       tx,
     );
 
@@ -160,6 +162,8 @@ export class BillingService {
       let unitsPerOrderUnit: number;
       let pricingQuantity: number;
       let pricingUnit: PricingUnit;
+      let productLabel: string;
+      let orderUnitName: string;
 
       if (resolution.isNew) {
         trayTypeId =
@@ -179,6 +183,9 @@ export class BillingService {
         unitsPerOrderUnit = orderUnit.units_per_order_unit;
         pricingQuantity = Number(orderUnit.pricing_quantity);
         pricingUnit = orderUnit.pricing_unit;
+        // OD-10.4: what the line is, as it is called today, frozen for good.
+        productLabel = describeProduct(product);
+        orderUnitName = orderUnit.order_unit_type.name;
       } else {
         const existingItem = existingItemMap.get(pairKey)!;
         if (
@@ -194,6 +201,9 @@ export class BillingService {
         pricingQuantity = Number(existingItem.pricing_quantity);
         pricingUnit = existingItem.pricing_unit;
         trayTypeId = existingItem.tray_type_id;
+        // Never rewritten (the upsert does not update them); kept for the tuple.
+        productLabel = existingItem.product_label;
+        orderUnitName = existingItem.order_unit_name;
       }
 
       let sellingRate: number | null = null;
@@ -227,7 +237,6 @@ export class BillingService {
           orderedQty,
           sellingRate,
           Number(product.gst_percentage ?? 0),
-          product.is_gst_inclusive,
           pricingQuantity,
         ).nightBillAmount;
       }
@@ -254,11 +263,11 @@ export class BillingService {
         final_gst_amount: isZeroed ? 0 : null,
         final_taxable_amount: isZeroed ? 0 : null,
         final_bill_amount: isZeroed ? 0 : null,
-        owner_distributor_id: resolution.isNew
-          ? (ownerByClient.get(entry.clientId) ?? null)
-          : null,
-        final_gst_inclusive: isZeroed ? product.is_gst_inclusive : null,
+        owner_distributor_id: this.requireOwner(ownerByClient, entry.clientId),
         resolved_via_fallback: resolution.isNew && resolution.viaFallback,
+        supplier_distributor_id: resolution.distributorId,
+        product_label: productLabel,
+        order_unit_name: orderUnitName,
       });
     }
 
@@ -371,15 +380,11 @@ export class BillingService {
     for (const { entry, existingItem } of existingEntries) {
       let sellingRate: number;
       let gstPercentage: number;
-      let gstInclusive: boolean;
 
       if (hasFrozenCommercials(existingItem)) {
         // Decision 18: keep the original final pricing/GST on a reopened, already-billed line.
         sellingRate = Number(existingItem.final_selling_rate);
         gstPercentage = Number(existingItem.final_gst_percentage);
-        gstInclusive =
-          existingItem.final_gst_inclusive ??
-          existingItem.master_product.is_gst_inclusive;
       } else if (skipsLiveRate(entry, existingItem)) {
         sellingRate = Number(
           existingItem.final_selling_rate ??
@@ -391,9 +396,6 @@ export class BillingService {
             existingItem.master_product.gst_percentage ??
             0,
         );
-        gstInclusive =
-          existingItem.final_gst_inclusive ??
-          existingItem.master_product.is_gst_inclusive;
       } else {
         const liveRate = rateMap.get(
           `${entry.clientId}_${existingItem.product_link_id}`,
@@ -404,8 +406,16 @@ export class BillingService {
           );
         }
         sellingRate = Number(liveRate);
-        gstPercentage = Number(existingItem.master_product.gst_percentage ?? 0);
-        gstInclusive = existingItem.master_product.is_gst_inclusive;
+        // OD-9.6 (amended): a line that already carries a GST % keeps it on a
+        // reopened paper or after the first morning
+        // save, even though its delivered quantity was 0 and its rate is
+        // re-resolved. Today's product GST is used only when the line has none.
+        const keepsGst =
+          (isReopened || morningEntrySaved) &&
+          existingItem.final_gst_percentage !== null;
+        gstPercentage = keepsGst
+          ? Number(existingItem.final_gst_percentage)
+          : Number(existingItem.master_product.gst_percentage ?? 0);
       }
 
       const pricingQuantity = existingItem.pricing_quantity;
@@ -423,7 +433,6 @@ export class BillingService {
         Number(entry.deliveredQty),
         sellingRate,
         gstPercentage,
-        gstInclusive,
         Number(pricingQuantity),
       );
 
@@ -434,7 +443,6 @@ export class BillingService {
         delivered_qty: Number(entry.deliveredQty),
         final_selling_rate: sellingRate,
         final_gst_percentage: gstPercentage,
-        final_gst_inclusive: gstInclusive,
         final_gst_amount: billing.gstAmount,
         final_taxable_amount: billing.taxableAmount,
         final_bill_amount: billing.finalBillAmount,
@@ -452,13 +460,11 @@ export class BillingService {
       }
       const sellingRate = Number(liveRate);
       const gstPercentage = Number(c.product.gst_percentage ?? 0);
-      const gstInclusive = c.product.is_gst_inclusive;
 
       const billing = this.finalBillingService.calculate(
         Number(c.entry.deliveredQty),
         sellingRate,
         gstPercentage,
-        gstInclusive,
         c.pricingQuantity,
       );
 
@@ -482,8 +488,10 @@ export class BillingService {
         final_taxable_amount: billing.taxableAmount,
         final_bill_amount: billing.finalBillAmount,
         owner_distributor_id: c.ownerDistributorId,
-        final_gst_inclusive: gstInclusive,
         resolved_via_fallback: c.viaFallback,
+        supplier_distributor_id: c.distributorId,
+        product_label: c.productLabel,
+        order_unit_name: c.orderUnitName,
       });
     }
 
@@ -545,6 +553,7 @@ export class BillingService {
         entry,
         product,
         productLinkId: resolution.productLinkId,
+        distributorId: resolution.distributorId,
         viaFallback: resolution.resolvedViaFallback,
         trayTypeId:
           this.trayCalculationService.resolveTrayRule(product, trayRules)
@@ -552,8 +561,18 @@ export class BillingService {
         unitsPerOrderUnit: orderUnit.units_per_order_unit,
         pricingQuantity: Number(orderUnit.pricing_quantity),
         pricingUnit: orderUnit.pricing_unit,
-        ownerDistributorId: ownerByClient.get(entry.clientId) ?? null,
+        ownerDistributorId: this.requireOwner(ownerByClient, entry.clientId),
+        productLabel: describeProduct(product),
+        orderUnitName: orderUnit.order_unit_type.name,
       };
     });
+  }
+
+  private requireOwner(owners: Map<number, number>, clientId: number): number {
+    const owner = owners.get(clientId);
+    if (owner === undefined) {
+      throw new BadRequestException(`Client with ID ${clientId} not found`);
+    }
+    return owner;
   }
 }

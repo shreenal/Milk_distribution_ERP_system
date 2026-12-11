@@ -10,7 +10,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import { SupplyCategory } from '../../../../generated/prisma/browser.js';
+import { SupplyCategory } from '../../../../generated/prisma/client.js';
 import { MAX_RETURNED_TRAYS } from '../client-trays.constants.js';
 import { ExpectedUpdatedAt } from '../../../../common/dto/expected-updated-at.decorator.js';
 

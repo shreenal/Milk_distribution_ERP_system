@@ -1,82 +1,94 @@
+import type { ReactNode } from "react";
+
 import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
 } from "@/shared/components/ui/select";
-import { Label } from "@/shared/components/ui/label";
+
+import { MasterField } from "./MasterField";
+
+const NONE_VALUE = "__none__";
 
 interface MasterDataSelectorProps<T> {
-    label: string;
-    placeholder: string;
-    value: number | undefined;
-    onChange: (value: number | undefined) => void;
-    options: T[];
-    isLoading: boolean;
-    error?: string;
-    required?: boolean;
-    getOptionLabel: (option: T) => string;
-    getOptionValue: (option: T) => number;
+  id?: string;
+  label: string;
+  placeholder: string;
+  value: number | undefined;
+  onChange: (value: number | undefined) => void;
+  options: T[];
+  isLoading: boolean;
+  disabled?: boolean;
+  error?: string;
+  description?: ReactNode;
+  required?: boolean;
+  /** Adds an entry that clears the value (onChange(undefined)), e.g. "No vehicle". */
+  noneLabel?: string;
+  getOptionLabel: (option: T) => string;
+  getOptionValue: (option: T) => number;
 }
 
 export function MasterDataSelector<T>({
-    label,
-    placeholder,
-    value,
-    onChange,
-    options,
-    isLoading,
-    error,
-    required = false,
-    getOptionLabel,
-    getOptionValue,
+  id,
+  label,
+  placeholder,
+  value,
+  onChange,
+  options,
+  isLoading,
+  disabled = false,
+  error,
+  description,
+  required = false,
+  noneLabel,
+  getOptionLabel,
+  getOptionValue,
 }: MasterDataSelectorProps<T>) {
-    const valueStr = value?.toString() ?? "";
+  const items = [
+    ...(noneLabel ? [{ value: NONE_VALUE, label: noneLabel }] : []),
+    ...options.map((option) => ({
+      value: String(getOptionValue(option)),
+      label: getOptionLabel(option),
+    })),
+  ];
 
-    return (
-        <div className="space-y-2">
-            <Label>
-                {label}
-                {required && (
-                    <span className="text-destructive"> *</span>
-                )}
-            </Label>
+  const selected =
+    value !== undefined ? String(value) : noneLabel ? NONE_VALUE : "";
 
-            <Select
-                value={valueStr}
-                onValueChange={(value) =>
-                    onChange(value ? Number(value) : undefined)
-                }
-                disabled={isLoading}
-            >
-                <SelectTrigger
-                    className={error ? "border-destructive" : ""}
-                >
-                    <SelectValue
-                        placeholder={
-                            isLoading ? "Loading..." : placeholder
-                        }
-                    />
-                </SelectTrigger>
+  return (
+    <MasterField
+      label={label}
+      htmlFor={id}
+      required={required}
+      description={description}
+      error={error}
+    >
+      <Select
+        items={items}
+        value={selected}
+        onValueChange={(next) =>
+          onChange(next && next !== NONE_VALUE ? Number(next) : undefined)
+        }
+        disabled={isLoading || disabled}
+      >
+        <SelectTrigger
+          id={id}
+          className="w-full"
+          aria-invalid={error ? true : undefined}
+        >
+          <SelectValue placeholder={isLoading ? "Loading..." : placeholder} />
+        </SelectTrigger>
 
-                <SelectContent>
-                    {options.map((option) => (
-                        <SelectItem
-                            key={getOptionValue(option)}
-                            value={getOptionValue(option).toString()}
-                        >
-                            {getOptionLabel(option)}
-                        </SelectItem>
-                    ))}
-                </SelectContent>
-            </Select>
-
-            {error && (
-                <p className="text-xs text-destructive">
-                    {error}
-                </p>
-            )}
-        </div>
-    );
+        <SelectContent>
+          {items.map((item) => (
+            <SelectItem key={item.value} value={item.value}>
+              {item.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </MasterField>
+  );
 }

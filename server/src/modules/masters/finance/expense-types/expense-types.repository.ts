@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../../prisma/prisma.service.js';
 import { CreateExpenseTypeDto } from './dto/create-expense-type.dto.js';
 import { UpdateExpenseTypeDto } from './dto/update-expense-type.dto.js';
+import { PrismaOrTransaction } from '../../../../types/transaction.types.js';
 
 @Injectable()
 export class ExpenseTypesRepository {
@@ -26,15 +27,15 @@ export class ExpenseTypesRepository {
     });
   }
 
-  async findById(id: number) {
-    return this.prisma.master_expense_type.findUnique({
+  async findById(id: number, db: PrismaOrTransaction = this.prisma) {
+    return db.master_expense_type.findUnique({
       where: { id },
     });
   }
 
   /** Case-insensitive: 'Fuel' and 'fuel' are the same expense type. */
-  async findByName(name: string) {
-    return this.prisma.master_expense_type.findFirst({
+  async findByName(name: string, db: PrismaOrTransaction = this.prisma) {
+    return db.master_expense_type.findFirst({
       where: { name: { equals: name, mode: 'insensitive' } },
     });
   }
@@ -45,8 +46,12 @@ export class ExpenseTypesRepository {
     });
   }
 
-  async update(id: number, dto: UpdateExpenseTypeDto) {
-    return this.prisma.master_expense_type.update({
+  async update(
+    id: number,
+    dto: UpdateExpenseTypeDto,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.master_expense_type.update({
       where: { id },
       data: dto,
     });
@@ -56,5 +61,10 @@ export class ExpenseTypesRepository {
     return this.prisma.master_expense_type.delete({
       where: { id },
     });
+  }
+
+  // HI-1: the name is printed on every historical route-expense row.
+  countUsage(id: number, db: PrismaOrTransaction = this.prisma) {
+    return db.cash_route_expense.count({ where: { expense_type_id: id } });
   }
 }

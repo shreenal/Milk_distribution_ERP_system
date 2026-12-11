@@ -1,10 +1,23 @@
-import { Injectable } from '@nestjs/common';
-import { Prisma } from '../../../../generated/prisma/client.js';
-
+import { ConflictException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../../prisma/prisma.service.js';
-
+import { Prisma } from '../../../../generated/prisma/client.js';
+import { PrismaOrTransaction } from '../../../../types/transaction.types.js';
+import { isUniqueViolation } from '../../../../common/transactions/db-errors.js';
 import { CreateProductDto } from './dto/create-product.dto.js';
 import { UpdateProductDto } from './dto/update-product.dto.js';
+
+// The database index master_product_identity_nulls_equal_key is the last line
+// of defence against two products with the same configuration, including
+// milk products whose type / packaging are NULL (OD-3.7). The service check
+// can race; this cannot.
+function rethrowIfDuplicate(e: unknown): never {
+  if (isUniqueViolation(e)) {
+    throw new ConflictException(
+      'A product with the same configuration already exists.',
+    );
+  }
+  throw e;
+}
 
 @Injectable()
 export class ProductsRepository {
@@ -67,8 +80,8 @@ export class ProductsRepository {
     });
   }
 
-  async findById(id: number) {
-    return this.prisma.master_product.findUnique({
+  async findById(id: number, db: PrismaOrTransaction = this.prisma) {
+    return db.master_product.findUnique({
       where: { id },
       include: {
         master_brand: true,
@@ -106,11 +119,16 @@ export class ProductsRepository {
     });
   }
 
-  async update(id: number, dto: UpdateProductDto) {
-    return this.prisma.master_product.update({
-      where: { id },
-      data: dto,
-    });
+  async update(
+    id: number,
+    dto: UpdateProductDto,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    try {
+      return await db.master_product.update({ where: { id }, data: dto });
+    } catch (e) {
+      rethrowIfDuplicate(e);
+    }
   }
 
   async updateCode(id: number, code: string) {
@@ -129,6 +147,20 @@ export class ProductsRepository {
         },
       },
     });
+  }
+
+  // countUsage and update take an optional db, so the guard and the write can share one transaction
+  async countUsage(id: number, db: PrismaOrTransaction = this.prisma) {
+    const where = { product_id: id };
+    const counts = await Promise.all([
+      db.order_sheet_items.count({ where }),
+      db.order_sheet_product.count({ where }),
+      db.vehicle_allocation.count({ where }),
+      db.vehicle_allocation_anomaly.count({ where }),
+      db.purchase_entry.count({ where }),
+      db.distributor_transfer.count({ where }),
+    ]);
+    return counts.reduce((sum, n) => sum + n, 0);
   }
 
   async delete(id: number) {
@@ -297,19 +329,21 @@ export class ProductsRepository {
   }
 
   createWithCode(dto: CreateProductDto, buildCode: (id: number) => string) {
-    return this.prisma.$transaction(async (tx) => {
-      const created = await tx.master_product.create({ data: dto });
-      return tx.master_product.update({
-        where: { id: created.id },
-        data: { code: buildCode(created.id) },
-        include: {
-          master_brand: true,
-          master_product_group: true,
-          master_product_type: true,
-          master_packaging_type: true,
-          product_order_unit: { include: { order_unit_type: true } },
-        },
-      });
-    });
+    return this.prisma
+      .$transaction(async (tx) => {
+        const created = await tx.master_product.create({ data: dto });
+        return tx.master_product.update({
+          where: { id: created.id },
+          data: { code: buildCode(created.id) },
+          include: {
+            master_brand: true,
+            master_product_group: true,
+            master_product_type: true,
+            master_packaging_type: true,
+            product_order_unit: { include: { order_unit_type: true } },
+          },
+        });
+      })
+      .catch(rethrowIfDuplicate);
   }
 }

@@ -243,6 +243,9 @@ export async function buyTrays(
       product_id: p.id,
       purchased_qty: qty,
       purchase_amount: qty * 12 * 56,
+      purchase_gst_percentage: 0,
+      purchase_taxable_amount: qty * 12 * 56,
+      purchase_gst_amount: 0,
       purchase_rate: 56,
       distributor_id: dist.id,
       gatepass_date: paper.saleDate,
@@ -256,6 +259,7 @@ export async function buyTrays(
       units_per_order_unit: 12,
       pricing_quantity: 12,
       pricing_unit: 'L' as never,
+      product_label: p.code,
     },
   });
 }

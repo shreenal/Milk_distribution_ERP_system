@@ -1,9 +1,10 @@
 import { IsInt } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform } from 'class-transformer';
 import { TrimmedName } from '../../../../../common/dto/trimmed-name.decorator.js';
+import { strictNumber } from '../../../../../common/dto/strict-number.transform.js';
 
 export class CreateProductTypeDto {
-  @Type(() => Number)
+  @Transform(strictNumber)
   @IsInt()
   brand_id!: number;
 

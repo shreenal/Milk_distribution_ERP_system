@@ -62,7 +62,8 @@ export class UsersService {
   }
 
   async update(id: number, dto: UpdateUserDto) {
-    await this.findById(id);
+    const user = await this.findById(id);
+    let newRoleName = user.role.name;
 
     if (dto.role_id !== undefined) {
       const role = await this.rolesRepository.findById(dto.role_id);
@@ -70,6 +71,14 @@ export class UsersService {
       if (!role) {
         throw new NotFoundException('Role not found');
       }
+      newRoleName = role.name;
+    }
+
+    // M-5: the last active administrator can neither be deactivated nor demoted.
+    const staysActiveAdmin =
+      (dto.is_active ?? user.is_active) && newRoleName === 'ADMIN';
+    if (user.is_active && user.role.name === 'ADMIN' && !staysActiveAdmin) {
+      await this.assertAnotherActiveAdmin(id);
     }
 
     if (dto.username) {
@@ -102,8 +111,26 @@ export class UsersService {
   }
 
   async delete(id: number) {
-    await this.findById(id);
+    const user = await this.findById(id);
+
+    if (user.is_active && user.role.name === 'ADMIN') {
+      await this.assertAnotherActiveAdmin(id);
+    }
+
+    if (await this.usersRepository.hasHistory(id)) {
+      throw new ConflictException(
+        'This user appears in the paper audit log, a purchase sign-off or a void record, so it cannot be deleted. Deactivate the user instead.',
+      );
+    }
 
     return this.usersRepository.delete(id);
+  }
+
+  private async assertAnotherActiveAdmin(id: number) {
+    if ((await this.usersRepository.countActiveAdmins(id)) === 0) {
+      throw new ConflictException(
+        'This is the last active administrator. Create or activate another administrator first.',
+      );
+    }
   }
 }

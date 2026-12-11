@@ -4,6 +4,7 @@ export interface ProductGroup {
   id: number;
   name: string;
   category: SupplyCategory;
+  created_at: string;
 }
 
 export interface CreateProductGroupRequest {
@@ -11,7 +12,6 @@ export interface CreateProductGroupRequest {
   category: SupplyCategory;
 }
 
-export interface UpdateProductGroupRequest
-  extends Partial<CreateProductGroupRequest> {}
+export interface UpdateProductGroupRequest extends Partial<CreateProductGroupRequest> {}
 
 export type ProductGroupsListResponse = ProductGroup[];

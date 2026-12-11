@@ -4,6 +4,7 @@ import { PrismaService } from '../../../../prisma/prisma.service.js';
 
 import { CreateEmployeeDto } from './dto/create-employee.dto.js';
 import { UpdateEmployeeDto } from './dto/update-employee.dto.js';
+import { PrismaOrTransaction } from '../../../../types/transaction.types.js';
 
 @Injectable()
 export class EmployeesRepository {
@@ -28,8 +29,8 @@ export class EmployeesRepository {
     });
   }
 
-  findById(id: number) {
-    return this.prisma.master_employee.findUnique({
+  findById(id: number, db: PrismaOrTransaction = this.prisma) {
+    return db.master_employee.findUnique({
       where: {
         id,
       },
@@ -37,8 +38,8 @@ export class EmployeesRepository {
   }
 
   /** Case-insensitive: 'Asha' and 'asha' are the same employee. */
-  findByName(name: string) {
-    return this.prisma.master_employee.findFirst({
+  findByName(name: string, db: PrismaOrTransaction = this.prisma) {
+    return db.master_employee.findFirst({
       where: { name: { equals: name, mode: 'insensitive' } },
     });
   }
@@ -49,8 +50,12 @@ export class EmployeesRepository {
     });
   }
 
-  update(id: number, dto: UpdateEmployeeDto) {
-    return this.prisma.master_employee.update({
+  update(
+    id: number,
+    dto: UpdateEmployeeDto,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.master_employee.update({
       where: {
         id,
       },
@@ -64,5 +69,10 @@ export class EmployeesRepository {
         id,
       },
     });
+  }
+
+  // HI-1: the name is printed on every historical direct collection.
+  countUsage(id: number, db: PrismaOrTransaction = this.prisma) {
+    return db.cash_direct_collection.count({ where: { employee_id: id } });
   }
 }

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service.js';
-import { Prisma } from '../../../generated/prisma/client.js';
+import { DeliverySession, Prisma } from '../../../generated/prisma/client.js';
 import { PrismaOrTransaction } from '../../../types/transaction.types.js';
 import { touchIfTokenMatches } from '../../../common/prisma/touch-if-unchanged.util.js';
 import { obsoleteDerivedRows } from '../../../common/transactions/strategies/derived-ledger.strategy.js';
@@ -14,10 +14,16 @@ export class DairyTraysRepository {
     orderPaperId: number,
     db: PrismaOrTransaction = this.prisma,
   ) {
-    return db.dairy_tray_paper.upsert({
+    // M-9: an upsert with an empty update can still run an UPDATE and move the
+    // @updatedAt token (DT-9.6: the token moves only when dairy data changes).
+    // find-then-create never updates. A concurrent create loses on the unique
+    // key and is retried by the serializable runner.
+    const existing = await db.dairy_tray_paper.findUnique({
       where: { order_paper_id: orderPaperId },
-      update: {},
-      create: { order_paper_id: orderPaperId },
+    });
+    if (existing) return existing;
+    return db.dairy_tray_paper.create({
+      data: { order_paper_id: orderPaperId },
     });
   }
 
@@ -243,24 +249,23 @@ export class DairyTraysRepository {
   ): Promise<Map<string, number>> {
     const balances = new Map<string, number>();
 
-    // Newest paper first, so `distinct` keeps the latest row for each key.
-    const rows = await db.dairy_tray_transaction.findMany({
-      where: {
-        dairy_tray_paper: {
-          order_paper: { sale_date: { lt: saleDate } },
-        },
-      },
-      orderBy: {
-        dairy_tray_paper: { order_paper: { sale_date: 'desc' } },
-      },
-      distinct: ['vehicle_id', 'delivery_session', 'tray_type_id'],
-      select: {
-        vehicle_id: true,
-        delivery_session: true,
-        tray_type_id: true,
-        closing_balance: true,
-      },
-    });
+    // H-2: DISTINCT ON in the database (see ClientTraysRepository.getOpeningBalances).
+    const rows = await db.$queryRaw<
+      {
+        vehicle_id: number;
+        delivery_session: DeliverySession;
+        tray_type_id: number;
+        closing_balance: number;
+      }[]
+    >(Prisma.sql`
+      SELECT DISTINCT ON (dtt.vehicle_id, dtt.delivery_session, dtt.tray_type_id)
+             dtt.vehicle_id, dtt.delivery_session, dtt.tray_type_id, dtt.closing_balance
+      FROM dairy_tray_transaction dtt
+      JOIN dairy_tray_paper dtp ON dtp.id = dtt.dairy_tray_paper_id
+      JOIN order_paper op ON op.id = dtp.order_paper_id
+      WHERE op.sale_date < ${saleDate}::date
+      ORDER BY dtt.vehicle_id, dtt.delivery_session, dtt.tray_type_id, op.sale_date DESC
+    `);
 
     for (const row of rows) {
       const closing = Number(row.closing_balance ?? 0);
@@ -361,6 +366,34 @@ export class DairyTraysRepository {
       },
       orderBy: {
         sale_date: 'asc',
+      },
+    });
+  }
+
+  /** H-2: every later paper with its dairy ledger rows in one query (forward dry run). */
+  async getLaterPapersWithLedger(
+    saleDate: Date,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.order_paper.findMany({
+      where: { sale_date: { gt: saleDate } },
+      orderBy: { sale_date: 'asc' },
+      select: {
+        id: true,
+        sale_date: true,
+        dairy_tray_paper: {
+          select: {
+            dairy_tray_transactions: {
+              select: {
+                vehicle_id: true,
+                delivery_session: true,
+                tray_type_id: true,
+                trays_taken: true,
+                trays_returned: true,
+              },
+            },
+          },
+        },
       },
     });
   }

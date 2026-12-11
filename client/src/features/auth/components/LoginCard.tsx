@@ -11,11 +11,9 @@ function LoginCard() {
   return (
     <Card className="w-full max-w-sm">
       <CardHeader>
-        <CardTitle>Milk Distribution ERP</CardTitle>
+        <CardTitle>Milk Distribution System</CardTitle>
 
-        <CardDescription>
-          Sign in to continue
-        </CardDescription>
+        <CardDescription>Sign in to continue</CardDescription>
       </CardHeader>
 
       <LoginForm />

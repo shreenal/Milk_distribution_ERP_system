@@ -13,8 +13,7 @@ export interface CreateDistributorRequest {
   is_active?: boolean;
 }
 
-export interface UpdateDistributorRequest
-  extends Partial<CreateDistributorRequest> {}
+export interface UpdateDistributorRequest extends Partial<CreateDistributorRequest> {}
 
 export type DistributorsListResponse = Distributor[];
 
@@ -23,6 +22,10 @@ export interface DistributorTransferRule {
   supplier_distributor_id: number;
   owner_distributor_id: number;
   is_active: boolean;
+  created_at: string;
+  updated_at: string;
+  supplier_distributor?: Distributor;
+  owner_distributor?: Distributor;
 }
 
 export interface CreateDistributorTransferRuleInput {
@@ -93,11 +96,8 @@ export interface CreateDistributorProductLinkRequest {
 }
 
 export interface UpdateDistributorProductLinkRequest {
-  distributor_id?: number;
-  product_id?: number;
-  is_active?: boolean;
+  is_active: boolean;
 }
-
 
 export interface DistributorProductRate {
   id: number;
@@ -114,15 +114,14 @@ export interface CreateDistributorProductRateRequest {
   purchase_rate: number;
   selling_rate: number;
   effective_from?: string;
-  effective_to?: string;
+  effective_to?: string | null;
   is_active?: boolean;
 }
 
 export interface UpdateDistributorProductRateRequest {
-  product_link_id?: number;
   purchase_rate?: number;
   selling_rate?: number;
   effective_from?: string;
-  effective_to?: string;
+  effective_to?: string | null;
   is_active?: boolean;
 }

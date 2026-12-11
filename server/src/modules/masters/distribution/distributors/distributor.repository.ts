@@ -4,6 +4,7 @@ import { PrismaService } from '../../../../prisma/prisma.service.js';
 
 import { CreateDistributorDto } from './dto/create-distributor.dto.js';
 import { UpdateDistributorDto } from './dto/update-distributor.dto.js';
+import { PrismaOrTransaction } from '../../../../types/transaction.types.js';
 
 @Injectable()
 export class DistributorRepository {
@@ -28,19 +29,17 @@ export class DistributorRepository {
     });
   }
 
-  findById(id: number) {
-    return this.prisma.master_distributor.findUnique({
+  findById(id: number, db: PrismaOrTransaction = this.prisma) {
+    return db.master_distributor.findUnique({
       where: {
         id,
       },
     });
   }
 
-  findByName(name: string) {
-    return this.prisma.master_distributor.findUnique({
-      where: {
-        name,
-      },
+  findByName(name: string, db: PrismaOrTransaction = this.prisma) {
+    return db.master_distributor.findFirst({
+      where: { name: { equals: name, mode: 'insensitive' } },
     });
   }
 
@@ -50,8 +49,12 @@ export class DistributorRepository {
     });
   }
 
-  update(id: number, dto: UpdateDistributorDto) {
-    return this.prisma.master_distributor.update({
+  update(
+    id: number,
+    dto: UpdateDistributorDto,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.master_distributor.update({
       where: {
         id,
       },
@@ -63,6 +66,18 @@ export class DistributorRepository {
     return this.prisma.master_distributor.delete({
       where: {
         id,
+      },
+    });
+  }
+
+  countActiveClientCategories(
+    id: number,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.master_client_category.count({
+      where: {
+        supplier_distributor_id: id,
+        master_client: { is_active: true },
       },
     });
   }

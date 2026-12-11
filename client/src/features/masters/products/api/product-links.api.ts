@@ -12,31 +12,24 @@ export const productLinksApi = {
   },
 
   async getActive() {
-    const response = await http.get<ProductLink[]>(
-      "/api/product-links/active"
-    );
+    const response = await http.get<ProductLink[]>("/api/product-links/active");
     return response.data;
   },
 
   async getById(id: number) {
-    const response = await http.get<ProductLink>(
-      `/api/product-links/${id}`
-    );
+    const response = await http.get<ProductLink>(`/api/product-links/${id}`);
     return response.data;
   },
 
   async create(data: CreateProductLinkRequest) {
-    const response = await http.post<ProductLink>(
-      "/api/product-links",
-      data
-    );
+    const response = await http.post<ProductLink>("/api/product-links", data);
     return response.data;
   },
 
   async update(id: number, data: UpdateProductLinkRequest) {
     const response = await http.patch<ProductLink>(
       `/api/product-links/${id}`,
-      data
+      data,
     );
     return response.data;
   },

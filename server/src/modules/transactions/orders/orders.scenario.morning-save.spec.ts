@@ -72,7 +72,6 @@ describe('Orders morning save', () => {
     expect(num(l.final_taxable_amount)).toBe(8064);
     expect(num(l.final_gst_amount)).toBe(0);
     expect(num(l.final_bill_amount)).toBe(8064);
-    expect(l.final_gst_inclusive).toBe(false);
     expect(await flagOf(sheet.sheetId)).not.toBeNull();
     expect((await ctx.trayRows(sheet.sheetId))[0].trays_taken).toBe(12);
   });
@@ -247,7 +246,6 @@ describe('Orders morning save', () => {
     const l = (await ctx.line(sheet.sheetId, c.id, p.id))!;
     expect(num(l.final_selling_rate)).toBe(56);
     expect(num(l.final_gst_percentage)).toBe(0);
-    expect(l.final_gst_inclusive).toBe(false);
     expect(num(l.final_bill_amount)).toBe(5376);
   });
 
@@ -308,7 +306,6 @@ describe('Orders morning save', () => {
     expect(num(l.final_bill_amount)).toBe(0);
     expect(num(l.final_selling_rate)).toBe(56);
     expect(num(l.final_gst_percentage)).toBe(0);
-    expect(l.final_gst_inclusive).toBe(false);
   });
 
   it('S-90 cancelled line, delivered > 0: live pricing; missing rate → 400', async () => {
@@ -405,10 +402,13 @@ describe('Orders morning save', () => {
       products: [p],
       clients: [c1, c2],
     } = await submitted({ products: [{ tray: true }], clients: 2 });
-    await ctx.db.client_tray_transaction.updateMany({
-      where: { order_sheet_id: sheet.sheetId },
-      data: { trays_taken: 999 },
-    });
+    // [seam] chk_ctt_closing: closing must follow opening + taken - returned.
+    await ctx.db.$executeRaw`
+      UPDATE client_tray_transaction
+      SET trays_taken = 999,
+          closing_balance = opening_balance + 999 - COALESCE(trays_returned, 0)
+      WHERE order_sheet_id = ${sheet.sheetId}
+    `;
     const t = await ctx.tokenOf(sheet.sheetId);
     const res = await ctx.api.morning(
       sheet.sheetId,
@@ -517,7 +517,6 @@ describe('Orders morning save', () => {
     const l = (await ctx.line(sheet.sheetId, c.id, p.id))!;
     expect(num(l.final_selling_rate)).toBe(56);
     expect(num(l.final_gst_percentage)).toBe(0);
-    expect(l.final_gst_inclusive).toBe(false);
     expect(num(l.final_bill_amount)).toBe(5376);
   });
 

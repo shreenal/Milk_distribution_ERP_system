@@ -138,7 +138,7 @@ describe('DY-73 to DY-76 taken and tray type resolution', () => {
     });
   });
 
-  it('DY-75: without a frozen type the most specific active rule wins, the lowest rule id breaks a tie, inactive rules are ignored', async () => {
+  it('DY-75: without a frozen type the purchase contributes no trays; rules created or activated later are never consulted (OD-10.5)', async () => {
     const b = await ctx.world.addBrand({ tray: true }); // rule 1: brand only -> tray T1
     const product = await ctx.world.addProduct({ brand: b, tray: true });
     const t1 = b.trayTypeId!;
@@ -167,8 +167,8 @@ describe('DY-73 to DY-76 taken and tray type resolution', () => {
     };
     const t2 = await mkTray('B');
     const t3 = await mkTray('C');
-    const rule2 = await mkRule(t2); // brand + group: more specific than rule 1
-    await mkRule(t3); // same specificity as rule 2, higher id
+    await mkRule(t2); // brand + group: the most specific rule of all
+    await mkRule(t3); // same specificity as the previous one, higher id
 
     const sheet = await dtPaper(ctx, 0);
     const v = await addVehicle(ctx);
@@ -176,24 +176,13 @@ describe('DY-73 to DY-76 taken and tray type resolution', () => {
       trayTypeId: null,
     });
 
-    // most specific wins; lowest id on a tie
-    let cells = await Promise.all(
+    // The stored tray type is null and stays null: the ledger has no key, so no
+    // tray of any type is produced, whatever the rules say today.
+    const cells = await Promise.all(
       [t1, t2, t3].map((t) => cellAt(sheet.paperId, v.id, t)),
     );
-    expect(cells[1]).toMatchObject({ trays: 4 });
-    expect(cells[0]?.trays ?? 0).toBe(0);
-    expect(cells[2]?.trays ?? 0).toBe(0);
-
-    // inactive rules are ignored: the next rule of the same specificity takes over
-    await ctx.db.product_tray_rule.update({
-      where: { id: rule2.id },
-      data: { is_active: false },
-    });
-    cells = await Promise.all(
-      [t1, t2, t3].map((t) => cellAt(sheet.paperId, v.id, t)),
-    );
-    expect(cells[2]).toMatchObject({ trays: 4 });
-    expect(cells[1]?.trays ?? 0).toBe(0);
+    expect(cells.map((c) => c?.trays ?? 0)).toEqual([0, 0, 0]);
+    expect(await dairyRows(ctx, sheet.paperId)).toEqual([]);
   });
 
   it('DY-76: a purchase of 0 with opening 0 is a calculation key only; no row is stored or shown', async () => {

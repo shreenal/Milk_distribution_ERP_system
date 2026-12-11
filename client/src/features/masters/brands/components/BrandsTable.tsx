@@ -1,63 +1,35 @@
-import { Edit, Trash2 } from "lucide-react";
-
-import { Badge } from "@/shared/components/ui/badge";
-import { Button } from "@/shared/components/ui/button";
-
 import {
   MasterTable,
   MasterTableRow,
   MasterTableCell,
   MasterTableActions,
+  MasterStatusBadge,
 } from "../../shared/components";
 
-import { useDeleteBrand } from "../mutations/useDeleteBrand";
 import type { Brand } from "../types/brands.types";
 
 interface BrandsTableProps {
   brands: Brand[];
   onEdit: (id: number) => void;
+  onDelete: (id: number) => void;
+  isDeleting?: boolean;
 }
 
 export function BrandsTable({
   brands,
   onEdit,
+  onDelete,
+  isDeleting = false,
 }: BrandsTableProps) {
-  const deleteBrand = useDeleteBrand();
-
-  const handleDelete = async (id: number) => {
-    if (
-      !confirm(
-        "Are you sure you want to delete this brand?",
-      )
-    ) {
-      return;
-    }
-
-    await deleteBrand.mutateAsync(id);
-  };
-
   return (
     <MasterTable
       headers={[
-        {
-          label: "Name",
-        },
-        {
-          label: "Dairy",
-        },
-        {
-          label: "Gatepass Policy",
-        },
-        {
-          label: "Status",
-          align: "center",
-        },
-        {
-          label: "Actions",
-          align: "center",
-          className: "w-[140px]",
-        },
+        { label: "Name" },
+        { label: "Dairy" },
+        { label: "Gatepass Policy" },
+        { label: "Status", align: "center" },
       ]}
+      hasActions
       empty={brands.length === 0}
       emptyMessage="No brands found"
     >
@@ -71,44 +43,18 @@ export function BrandsTable({
             {brand.master_dairy?.name ?? brand.dairy_id}
           </MasterTableCell>
 
-          <MasterTableCell>
-            {brand.gatepass_date_policy}
-          </MasterTableCell>
+          <MasterTableCell>{brand.gatepass_date_policy}</MasterTableCell>
 
           <MasterTableCell align="center">
-            <Badge
-              variant={
-                brand.is_active
-                  ? "default"
-                  : "secondary"
-              }
-            >
-              {brand.is_active
-                ? "Active"
-                : "Inactive"}
-            </Badge>
+            <MasterStatusBadge active={brand.is_active} />
           </MasterTableCell>
-
-          <MasterTableActions>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title="Edit brand"
-              onClick={() => onEdit(brand.id)}
-            >
-              <Edit className="size-4" />
-            </Button>
-
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title="Delete brand"
-              onClick={() => handleDelete(brand.id)}
-              disabled={deleteBrand.isPending}
-            >
-              <Trash2 className="size-4" />
-            </Button>
-          </MasterTableActions>
+          <MasterTableActions
+            entity="brand"
+            name={brand.name}
+            onEdit={() => onEdit(brand.id)}
+            onDelete={() => onDelete(brand.id)}
+            isDeleting={isDeleting}
+          />
         </MasterTableRow>
       ))}
     </MasterTable>

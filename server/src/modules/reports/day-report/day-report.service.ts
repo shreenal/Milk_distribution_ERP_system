@@ -30,8 +30,14 @@ import {
 
 import {
   DeliverySession,
+  Prisma,
   SupplyCategory,
 } from '../../../generated/prisma/client.js';
+import { PrismaService } from '../../../prisma/prisma.service.js';
+import { runReadSnapshot } from '../../../common/transactions/read-snapshot.js';
+import { PAPER_TRANSACTION_TIMEOUT_MS } from '../../transactions/paper/paper.constants.js';
+import { PrismaOrTransaction } from '../../../types/transaction.types.js';
+import { toDecimal, toMoney } from '../../../common/utils/money.util.js';
 
 @Injectable()
 export class DayReportService {
@@ -39,10 +45,20 @@ export class DayReportService {
     private readonly repository: DayReportRepository,
     private readonly purchaseVarianceCalculator: PurchaseVarianceCalculator,
     private readonly cashSettlementCalculator: CashSettlementCalculationService,
+    private readonly prisma: PrismaService,
   ) {}
-
+  // HI-4: every query of the report, including the FINALIZED check, reads one
+  // repeatable-read snapshot, so a concurrent reopen cannot produce a mixed report.
   async getDayReport(saleDate: Date) {
-    const paper = await this.repository.findOrderPaperBySaleDate(saleDate);
+    return runReadSnapshot(
+      this.prisma,
+      (tx) => this.loadDayReport(saleDate, tx),
+      { timeoutMs: PAPER_TRANSACTION_TIMEOUT_MS },
+    );
+  }
+
+  private async loadDayReport(saleDate: Date, tx: Prisma.TransactionClient) {
+    const paper = await this.repository.findOrderPaperBySaleDate(saleDate, tx);
 
     if (!paper) {
       throw new NotFoundException(
@@ -61,15 +77,15 @@ export class DayReportService {
       directCollectionsData,
       bankDepositsData,
     ] = await Promise.all([
-      this.repository.getSalesData(paper.id),
-      this.repository.getCollectionsData(paper.id),
-      this.repository.getPurchaseData(paper.id),
-      this.repository.getDairyTrayData(paper.id),
-      this.repository.getClientTrayData(paper.id),
-      this.repository.getDistributorTransferData(paper.id),
-      this.repository.getCashSettlementData(paper.id),
-      this.repository.getDirectCollectionsData(paper.id),
-      this.repository.getBankDepositsData(paper.id),
+      this.repository.getSalesData(paper.id, tx),
+      this.repository.getCollectionsData(paper.id, tx),
+      this.repository.getPurchaseData(paper.id, tx),
+      this.repository.getDairyTrayData(paper.id, tx),
+      this.repository.getClientTrayData(paper.id, tx),
+      this.repository.getDistributorTransferData(paper.id, tx),
+      this.repository.getCashSettlementData(paper.id, tx),
+      this.repository.getDirectCollectionsData(paper.id, tx),
+      this.repository.getBankDepositsData(paper.id, tx),
     ]);
 
     const sales = this.buildSales(salesData);
@@ -80,7 +96,7 @@ export class DayReportService {
      * Purchase cannot be completed until the repository also
      * provides vehicle-allocation quantities.
      */
-    const purchase = await this.buildPurchase(paper.id, purchaseData);
+    const purchase = await this.buildPurchase(paper.id, purchaseData, tx);
 
     const dairyTrayMovement = this.buildDairyTrayMovement(dairyTrayData);
 
@@ -127,13 +143,14 @@ export class DayReportService {
       if (existing) {
         existing.quantity += quantity;
         existing.finalAmount += finalAmount;
+        existing.product = this.buildProduct(item);
         continue;
       }
 
       productMap.set(item.product_id, {
         category: item.master_product.master_product_group.category,
 
-        product: this.buildProduct(item.master_product),
+        product: this.buildProduct(item),
 
         quantity,
         finalAmount,
@@ -163,39 +180,18 @@ export class DayReportService {
     };
   }
 
-  private buildProduct(product: {
-    id: number;
-    code: string | null;
-    packaging_size: unknown;
-    packaging_unit: string;
-    master_brand: {
-      id: number;
-      name: string;
-    };
-    master_product_group: {
-      id: number;
-      name: string;
-    };
-    master_product_type: {
-      id: number;
-      name: string;
-    } | null;
-    master_packaging_type: {
-      id: number;
-      name: string;
-    } | null;
+  // OD-10.4 / RP-4: description and unit come from the line, not the live catalog.
+  private buildProduct(item: {
+    product_id: number;
+    product_label: string;
+    order_unit_name: string;
+    master_product: { code: string | null };
   }): DayReportProduct {
     return {
-      productId: product.id,
-      productCode: product.code,
-
-      brandName: product.master_brand.name,
-      productGroupName: product.master_product_group.name,
-      productTypeName: product.master_product_type?.name ?? null,
-      packagingTypeName: product.master_packaging_type?.name ?? null,
-
-      packagingSize: Number(product.packaging_size),
-      packagingUnit: product.packaging_unit,
+      productId: item.product_id,
+      productCode: item.master_product.code,
+      productLabel: item.product_label,
+      orderUnitName: item.order_unit_name,
     };
   }
 
@@ -232,9 +228,12 @@ export class DayReportService {
   private async buildPurchase(
     paperId: number,
     purchaseData: Awaited<ReturnType<DayReportRepository['getPurchaseData']>>,
+    db: PrismaOrTransaction,
   ): Promise<DayReportPurchase> {
-    const allocationData =
-      await this.repository.getPurchaseAllocationData(paperId);
+    const allocationData = await this.repository.getPurchaseAllocationData(
+      paperId,
+      db,
+    );
 
     const distributorMap = new Map<number, DayReportPurchaseDistributor>();
 
@@ -271,7 +270,9 @@ export class DayReportService {
         product: {
           productId: entry.master_product.id,
           productCode: entry.master_product.code,
-          productName: this.buildProductName(entry.master_product),
+          // PD-81: the label frozen on the entry wins; live names only for a legacy null.
+          productName:
+            entry.product_label ?? this.buildProductName(entry.master_product),
         },
 
         allocatedQty,
@@ -611,7 +612,9 @@ export class DayReportService {
       group.rows.push({
         productId: transfer.master_product.id,
         productCode: transfer.master_product.code,
-        productName: this.buildProductName(transfer.master_product),
+        productName:
+          transfer.product_label ??
+          this.buildProductName(transfer.master_product),
         transferQty: quantity,
       });
 
@@ -658,21 +661,21 @@ export class DayReportService {
           settlement?.expenses ?? [],
         );
 
-      const routeNetCash = routeCash - expenseTotal;
+      const routeNetCash = toMoney(toDecimal(routeCash).minus(expenseTotal));
 
       const denominationTotal =
         this.cashSettlementCalculator.getDenominationAmountFromRow(settlement);
 
       routeSettlements.push({
         sheetId: sheet.id,
-        routeName: sheet.master_group.name,
+        routeName: sheet.group_name,
 
         routeCash,
         expenseTotal,
         routeNetCash,
 
         denominationTotal,
-        difference: routeNetCash - denominationTotal,
+        difference: toMoney(toDecimal(routeNetCash).minus(denominationTotal)),
       });
 
       if (!settlement) {
@@ -684,7 +687,7 @@ export class DayReportService {
           id: expense.id,
 
           sheetId: sheet.id,
-          routeName: sheet.master_group.name,
+          routeName: sheet.group_name,
 
           expenseTypeId: expense.expense_type.id,
           expenseTypeName: expense.expense_type.name,
@@ -695,7 +698,7 @@ export class DayReportService {
 
       routeDenominations.push({
         sheetId: sheet.id,
-        routeName: sheet.master_group.name,
+        routeName: sheet.group_name,
 
         note2000: settlement.note_2000,
         note500: settlement.note_500,

@@ -203,7 +203,7 @@ export class CashSettlementValidationService {
       ) {
         problems.push(
           MSG.ROUTE_CASH_MISMATCH(
-            sheet.master_group.name,
+            sheet.group_name,
             routeNetCash,
             denominationTotal,
           ),

@@ -40,10 +40,7 @@ export const transferRulesApi = {
     return response.data;
   },
 
-  async update(
-    id: number,
-    data: UpdateDistributorTransferRuleInput,
-  ) {
+  async update(id: number, data: UpdateDistributorTransferRuleInput) {
     const response = await http.patch<DistributorTransferRule>(
       `/api/transfer-rules/${id}`,
       data,

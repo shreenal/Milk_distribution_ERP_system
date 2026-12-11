@@ -13,44 +13,23 @@ import {
 } from './dto/client-statement-response.dto.js';
 
 import { Prisma } from '../../../generated/prisma/client.js';
+import { PrismaService } from '../../../prisma/prisma.service.js';
+import { runReadSnapshot } from '../../../common/transactions/read-snapshot.js';
+import { PAPER_TRANSACTION_TIMEOUT_MS } from '../../transactions/paper/paper.constants.js';
+import { PrismaOrTransaction } from '../../../types/transaction.types.js';
+import {
+  Decimal,
+  toDecimal,
+  toMoney,
+} from '../../../common/utils/money.util.js';
 
 type ClientStatementSale = Prisma.order_sheet_itemsGetPayload<{
   select: {
     product_id: true;
+    product_label: true;
+    order_unit_name: true;
     delivered_qty: true;
     final_bill_amount: true;
-    master_product: {
-      select: {
-        id: true;
-        code: true;
-        master_brand: {
-          select: {
-            id: true;
-            name: true;
-          };
-        };
-        master_product_group: {
-          select: {
-            id: true;
-            name: true;
-          };
-        };
-        master_product_type: {
-          select: {
-            id: true;
-            name: true;
-          };
-        };
-        master_packaging_type: {
-          select: {
-            id: true;
-            name: true;
-          };
-        };
-        packaging_size: true;
-        packaging_unit: true;
-      };
-    };
     order_sheet: {
       select: {
         order_paper: {
@@ -82,52 +61,56 @@ type ClientStatementCollection = Prisma.client_collectionGetPayload<{
   };
 }>;
 
-type ClientStatementPreviousSale = Prisma.order_sheet_itemsGetPayload<{
-  select: {
-    final_bill_amount: true;
-  };
-}>;
-
-type ClientStatementPreviousCollection = Prisma.client_collectionGetPayload<{
-  select: {
-    cash_collection: true;
-    office_cash_collection: true;
-    cheque_collection: true;
-    online_collection: true;
-    bank_deposit: true;
-  };
-}>;
-
 @Injectable()
 export class ClientStatementService {
   constructor(
     private readonly clientStatementRepository: ClientStatementRepository,
+    private readonly prisma: PrismaService,
   ) {}
 
-  async generateStatement(
+  // HI-4: opening balance, sales, collections and the reopened-date list are read
+  // from one snapshot, so a concurrent reopen cannot make them disagree.
+  generateStatement(
     clientId: number,
     category: SupplyCategory,
     from: Date,
     to: Date,
   ): Promise<ClientStatementReport> {
+    return runReadSnapshot(
+      this.prisma,
+      (tx) => this.buildStatement(clientId, category, from, to, tx),
+      { timeoutMs: PAPER_TRANSACTION_TIMEOUT_MS },
+    );
+  }
+
+  private async buildStatement(
+    clientId: number,
+    category: SupplyCategory,
+    from: Date,
+    to: Date,
+    db: PrismaOrTransaction,
+  ): Promise<ClientStatementReport> {
     if (from > to) {
       throw new BadRequestException('From date cannot be greater than to date');
     }
 
-    const client =
-      await this.clientStatementRepository.findClientById(clientId);
+    const client = await this.clientStatementRepository.findClientById(
+      clientId,
+      db,
+    );
 
     if (!client) {
       throw new NotFoundException('Client not found');
     }
 
-    const [sales, collections, previousSales, previousCollections] =
+    const [sales, collections, previousSales, previousCollections, reopened] =
       await Promise.all([
         this.clientStatementRepository.findFinalizedClientSales(
           clientId,
           category,
           from,
           to,
+          db,
         ),
 
         this.clientStatementRepository.findFinalizedClientCollections(
@@ -135,19 +118,24 @@ export class ClientStatementService {
           category,
           from,
           to,
+          db,
         ),
 
-        this.clientStatementRepository.findFinalizedClientSalesBefore(
+        this.clientStatementRepository.sumFinalizedClientSalesBefore(
           clientId,
           category,
           from,
+          db,
         ),
 
-        this.clientStatementRepository.findFinalizedClientCollectionsBefore(
+        this.clientStatementRepository.sumFinalizedClientCollectionsBefore(
           clientId,
           category,
           from,
+          db,
         ),
+
+        this.clientStatementRepository.findReopenedSaleDates(to, db),
       ]);
 
     const openingOutstanding = this.calculateOutstanding(
@@ -223,63 +211,53 @@ export class ClientStatementService {
       products,
       rows,
       totals,
+      reopenedSaleDates: reopened.map((d) => this.toDateKey(d)),
     };
   }
 
   private calculateOutstanding(
-    sales: ClientStatementPreviousSale[],
-    collections: ClientStatementPreviousCollection[],
+    billed: Awaited<
+      ReturnType<ClientStatementRepository['sumFinalizedClientSalesBefore']>
+    >,
+    paid: Awaited<
+      ReturnType<
+        ClientStatementRepository['sumFinalizedClientCollectionsBefore']
+      >
+    >,
   ): number {
-    const totalBill = sales.reduce(
-      (sum, sale) => sum + Number(sale.final_bill_amount ?? 0),
-      0,
+    const totalPaid = Object.values(paid).reduce<Decimal>(
+      (sum, value) => sum.plus(toDecimal(value)),
+      new Decimal(0),
     );
-
-    const totalPaid = collections.reduce(
-      (sum, collection) =>
-        sum +
-        Number(collection.cash_collection ?? 0) +
-        Number(collection.office_cash_collection ?? 0) +
-        Number(collection.cheque_collection ?? 0) +
-        Number(collection.online_collection ?? 0) +
-        Number(collection.bank_deposit ?? 0),
-      0,
-    );
-
-    return totalBill - totalPaid;
+    return toMoney(toDecimal(billed).minus(totalPaid));
   }
 
   private getProducts(sales: ClientStatementSale[]): ClientStatementProduct[] {
-    const productMap = new Map<
+    // RP-2: a product whose label changed inside the range is headed by its
+    // most recent label; each day's quantities are unaffected.
+    const latest = new Map<
       number,
-      {
-        productId: number;
-        productName: string;
-      }
+      { saleDate: Date; productName: string; orderUnitName: string }
     >();
 
     for (const sale of sales) {
-      const product = sale.master_product;
+      const saleDate = sale.order_sheet.order_paper.sale_date;
+      const current = latest.get(sale.product_id);
 
-      if (!productMap.has(product.id)) {
-        const parts = [
-          product.master_brand?.name,
-          product.master_product_group?.name,
-          product.master_product_type?.name,
-          product.master_packaging_type?.name,
-          product.packaging_size != null
-            ? `${product.packaging_size.toString()} ${product.packaging_unit}`
-            : null,
-        ].filter(Boolean);
-
-        productMap.set(product.id, {
-          productId: product.id,
-          productName: parts.join(' '),
+      if (!current || saleDate.getTime() > current.saleDate.getTime()) {
+        latest.set(sale.product_id, {
+          saleDate,
+          productName: sale.product_label,
+          orderUnitName: sale.order_unit_name,
         });
       }
     }
 
-    return Array.from(productMap.values());
+    return Array.from(latest.entries()).map(([productId, v]) => ({
+      productId,
+      productName: v.productName,
+      orderUnitName: v.orderUnitName,
+    }));
   }
 
   private groupSalesByDate(sales: ClientStatementSale[]) {
@@ -323,7 +301,7 @@ export class ClientStatementService {
     const quantities: Record<string, number> = {};
 
     for (const sale of sales) {
-      const productId = String(sale.master_product.id);
+      const productId = String(sale.product_id);
 
       quantities[productId] =
         (quantities[productId] ?? 0) + Number(sale.delivered_qty ?? 0);

@@ -10,6 +10,7 @@ import { ProductColumnsBuilder } from '../../../common/builders/product-columns.
 import { OrderCommercialService } from './services/order-commercial.service.js';
 import { NightBillingService } from './services/night-billing.service.js';
 import { FinalBillingService } from './services/final-billing.service.js';
+import { OrderRepriceService } from './services/order-reprice.service.js';
 import { BillingService } from './services/billing.service.js';
 import { DependencyModule } from '../dependencies/dependency.module.js';
 import { TrayCalculationService } from '../../../common/calculators/tray-calculation.service.js';
@@ -29,6 +30,7 @@ import { TrayCalculationService } from '../../../common/calculators/tray-calcula
     NightBillingService,
     FinalBillingService,
     BillingService,
+    OrderRepriceService,
     TrayCalculationService,
   ],
 

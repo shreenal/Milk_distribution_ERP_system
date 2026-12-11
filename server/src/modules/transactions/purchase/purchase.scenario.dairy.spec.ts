@@ -166,7 +166,7 @@ describe('Purchase and dairy trays', () => {
     expect(num((await puEntries(ctx, s.paperId))[0].purchased_qty)).toBe(10);
   });
 
-  it('PU-128b NIGHT_SUBMITTED paper: only the current paper is checked; later papers pick it up at finalize → 200', async () => {
+  it('PU-128b NIGHT_SUBMITTED paper: the check covers later papers here too → 409, the Purchase write is rolled back', async () => {
     const s = await purchaseScene(ctx, { products: [{ tray: true }] });
     expect((await api.save(s.paperId, [await E(s, 10)], null)).status).toBe(
       200,
@@ -177,6 +177,7 @@ describe('Purchase and dairy trays', () => {
       [await E(s, 5)],
       await puToken(ctx, s.paperId),
     );
-    expect(r.status, body(r)).toBe(200);
+    expect(r.status, body(r)).toBe(409);
+    expect(num((await puEntries(ctx, s.paperId))[0].purchased_qty)).toBe(10);
   });
 });

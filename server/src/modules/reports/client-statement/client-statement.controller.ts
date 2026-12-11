@@ -2,7 +2,7 @@ import {
   Controller,
   Get,
   Param,
-  ParseIntPipe,
+  BadRequestException,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -13,6 +13,8 @@ import { ClientStatementQueryDto } from './dto/client-statment-query.dto.js';
 import { JwtAuthGuard } from '../../transactions/auth/auth.guard.js';
 import { RolesGuard } from '../../transactions/auth/roles.guard.js';
 import { Roles } from '../../transactions/auth/roles.decorator.js';
+import { ParseIdPipe } from '../../../common/pipes/parse-id.pipe.js';
+import { parseStrictDate } from '../../transactions/paper/paper-date.util.js';
 
 @Controller('reports/client-statements')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -24,14 +26,18 @@ export class ClientStatementController {
   @Get(':clientId')
   @Roles('EMPLOYEE')
   async generateStatement(
-    @Param('clientId', ParseIntPipe) clientId: number,
+    @Param('clientId', ParseIdPipe) clientId: number,
     @Query() query: ClientStatementQueryDto,
   ) {
+    const from = parseStrictDate(query.from);
+    const to = parseStrictDate(query.to);
+    if (!from || !to) throw new BadRequestException('Invalid date format');
+
     return this.clientStatementService.generateStatement(
       clientId,
       query.category,
-      new Date(query.from),
-      new Date(query.to),
+      from,
+      to,
     );
   }
 }

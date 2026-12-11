@@ -21,11 +21,23 @@ import { CreateProductDto } from './dto/create-product.dto.js';
 import { UpdateProductDto } from './dto/update-product.dto.js';
 import { ProductOrderUnitsRepository } from '../product-order-unit/product-order-units.repository.js';
 import { isEffectiveOn } from '../../../../common/utils/effective-range.util.js';
+import {
+  addDaysUtc,
+  istCalendarDate,
+} from '../../../transactions/paper/paper-date.util.js';
+import { DATE_CONFIG } from '../../../transactions/paper/paper.constants.js';
 import { ProductConfigurationQueryDto } from './dto/product-configuration-query.dto.js';
+import { SupplyCategory } from '../../../../generated/prisma/client.js';
+import { PrismaService } from '../../../../prisma/prisma.service.js';
+import { runSerializableTransaction } from '../../../../common/transactions/transaction-runner.js';
+
+const LOCKED_PRODUCT_MESSAGE =
+  'Group, type, packaging, size, unit and order unit cannot change once the product is used in orders, allocations or purchases. Create a new product and deactivate this one instead.';
 
 @Injectable()
 export class ProductsService {
   constructor(
+    private readonly prisma: PrismaService,
     private readonly productsRepository: ProductsRepository,
     private readonly brandsRepository: BrandsRepository,
     private readonly productGroupRepository: ProductGroupRepository,
@@ -99,6 +111,15 @@ export class ProductsService {
       }
     }
 
+    if (
+      productGroup.category === SupplyCategory.MILK &&
+      dto.packaging_type_id
+    ) {
+      throw new BadRequestException(
+        'A MILK product cannot have a packaging type (OD-3.7).',
+      );
+    }
+
     const productOrderUnit = await this.productOrderUnitsRepository.findById(
       dto.product_order_unit_id,
     );
@@ -141,6 +162,34 @@ export class ProductsService {
       );
     }
 
+    // OD-10.6: once a product appears in any order, allocation, purchase or
+    // transfer, what it IS (group, type, packaging, size) can no longer change.
+    // The group decides the category, and every historical grid and statement
+    // is drawn from these fields.
+    // const structuralChange =
+    //   (dto.product_group_id !== undefined &&
+    //     dto.product_group_id !== existingProduct.product_group_id) ||
+    //   (dto.product_type_id !== undefined &&
+    //     dto.product_type_id !== existingProduct.product_type_id) ||
+    //   (dto.packaging_type_id !== undefined &&
+    //     dto.packaging_type_id !== existingProduct.packaging_type_id) ||
+    //   (dto.packaging_size !== undefined &&
+    //     !existingProduct.packaging_size.equals(dto.packaging_size)) ||
+    //   (dto.packaging_unit !== undefined &&
+    //     dto.packaging_unit !== existingProduct.packaging_unit);
+
+    // // OD-10.6 (amended): the order unit is part of what a used product is.
+    // // Allocation, purchase and transfer quantities are in that unit and carry
+    // // no unit snapshot of their own.
+    // const unitChange =
+    //   dto.product_order_unit_id !== undefined &&
+    //   dto.product_order_unit_id !== existingProduct.product_order_unit_id;
+    // const lockedChange = structuralChange || unitChange;
+
+    // if (lockedChange && (await this.productsRepository.countUsage(id)) > 0) {
+    //   throw new ConflictException(LOCKED_PRODUCT_MESSAGE);
+    // }
+
     const brandId = dto.brand_id ?? existingProduct.brand_id;
 
     const productGroupId =
@@ -175,6 +224,17 @@ export class ProductsService {
     if (!productGroup) {
       throw new NotFoundException(
         `Product Group with ID ${productGroupId} not found.`,
+      );
+    }
+
+    if (
+      (dto.product_group_id !== undefined ||
+        dto.packaging_type_id !== undefined) &&
+      productGroup.category === SupplyCategory.MILK &&
+      packagingTypeId
+    ) {
+      throw new BadRequestException(
+        'A MILK product cannot have a packaging type (OD-3.7).',
       );
     }
 
@@ -236,7 +296,47 @@ export class ProductsService {
       );
     }
 
-    return this.productsRepository.update(id, dto);
+    return runSerializableTransaction(this.prisma, async (tx) => {
+      // if (lockedChange && (await this.productsRepository.countUsage(id, tx)) > 0) {
+      //   throw new ConflictException(LOCKED_PRODUCT_MESSAGE);
+      // }
+      // The decision is made on the row as it is NOW, not on the copy read
+      // before the transaction. A stale form that sends yesterday's order unit
+      // would otherwise look like "no change".
+      const current = await this.productsRepository.findById(id, tx);
+      if (!current) {
+        throw new NotFoundException(`Product with ID ${id} not found.`);
+      }
+      if (
+        this.isLockedChange(dto, current) &&
+        (await this.productsRepository.countUsage(id, tx)) > 0
+      ) {
+        throw new ConflictException(LOCKED_PRODUCT_MESSAGE);
+      }
+      return this.productsRepository.update(id, dto, tx);
+    });
+  }
+
+  // OD-10.6: what a used product IS (group, type, packaging, size, unit) cannot change.
+  private isLockedChange(
+    dto: UpdateProductDto,
+    p: NonNullable<Awaited<ReturnType<ProductsRepository['findById']>>>,
+  ): boolean {
+    const structuralChange =
+      (dto.product_group_id !== undefined &&
+        dto.product_group_id !== p.product_group_id) ||
+      (dto.product_type_id !== undefined &&
+        dto.product_type_id !== p.product_type_id) ||
+      (dto.packaging_type_id !== undefined &&
+        dto.packaging_type_id !== p.packaging_type_id) ||
+      (dto.packaging_size !== undefined &&
+        !p.packaging_size.equals(dto.packaging_size)) ||
+      (dto.packaging_unit !== undefined &&
+        dto.packaging_unit !== p.packaging_unit);
+    const unitChange =
+      dto.product_order_unit_id !== undefined &&
+      dto.product_order_unit_id !== p.product_order_unit_id;
+    return structuralChange || unitChange;
   }
 
   async delete(id: number) {
@@ -256,14 +356,24 @@ export class ProductsService {
       throw new NotFoundException(`Product with ID ${id} not found.`);
     }
 
-    const asOf = query.asOf ? new Date(query.asOf) : new Date();
+    // OD-10.14: the rate rule of Orders (IST calendar day). With no `asOf`,
+    // the day an order placed today is priced on: the ordering paper's sale date.
+    const asOf = query.asOf
+      ? istCalendarDate(new Date(query.asOf))
+      : addDaysUtc(
+          istCalendarDate(new Date()),
+          DATE_CONFIG.GENERATION_SALE_DATE_OFFSET_DAYS,
+        );
 
     const activeProductLinks = configuration.product_links.filter(
       (link) => link.is_active,
     );
 
     const missingDistributorRates = activeProductLinks.filter(
-      (link) => !link.distributor_rates.some((rate) => rate.is_active),
+      (link) =>
+        !link.distributor_rates.some(
+          (rate) => rate.is_active && isEffectiveOn(rate, asOf),
+        ),
     ).length;
 
     const distributorConfigured = activeProductLinks.length > 0;
@@ -302,7 +412,7 @@ export class ProductsService {
       status = ProductConfigurationStatus.PARTIAL;
 
       issues.push(
-        `${missingDistributorRates} active distributor link(s) have no active distributor rate.`,
+        `${missingDistributorRates} active distributor link(s) have no distributor rate effective on ${asOf.toISOString().slice(0, 10)}.`,
       );
     } else {
       status = ProductConfigurationStatus.READY;

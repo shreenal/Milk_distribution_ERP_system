@@ -216,23 +216,25 @@ export class ClientTraysRepository {
   ): Promise<Map<string, number>> {
     const balances = new Map<string, number>();
 
-    // Newest sheet first, so `distinct` keeps the latest line for each key.
-    const rows = await db.client_tray_transaction.findMany({
-      where: {
-        order_sheet: {
-          group_id: groupId,
-          order_paper: { sale_date: { lt: saleDate } },
-        },
-      },
-      orderBy: { order_sheet: { order_paper: { sale_date: 'desc' } } },
-      distinct: ['client_id', 'tray_type_id', 'category'],
-      select: {
-        client_id: true,
-        tray_type_id: true,
-        category: true,
-        closing_balance: true,
-      },
-    });
+    // H-2: DISTINCT ON in the database. The Prisma `distinct` option is applied in
+    // memory over the whole history unless the engine can push it down.
+    const rows = await db.$queryRaw<
+      {
+        client_id: number;
+        tray_type_id: number;
+        category: SupplyCategory;
+        closing_balance: number;
+      }[]
+    >(Prisma.sql`
+      SELECT DISTINCT ON (ctt.client_id, ctt.tray_type_id, ctt.category)
+             ctt.client_id, ctt.tray_type_id, ctt.category, ctt.closing_balance
+      FROM client_tray_transaction ctt
+      JOIN order_sheet os ON os.id = ctt.order_sheet_id
+      JOIN order_paper op ON op.id = os.order_paper_id
+      WHERE os.group_id = ${groupId}
+        AND op.sale_date < ${saleDate}::date
+      ORDER BY ctt.client_id, ctt.tray_type_id, ctt.category, op.sale_date DESC
+    `);
 
     for (const row of rows) {
       const closing = Number(row.closing_balance ?? 0);
@@ -319,6 +321,37 @@ export class ClientTraysRepository {
                   closing_balance = EXCLUDED.closing_balance,
                   updated_at = EXCLUDED.updated_at
   `);
+  }
+
+  /**
+   * H-2: every later sheet of the group with its ledger rows, in ONE query, for the
+   * forward conflict dry run (was one getNextSheet + one getTrayTransactions per sheet).
+   */
+  async getLaterSheetsWithLedger(
+    groupId: number,
+    saleDate: Date,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.order_sheet.findMany({
+      where: {
+        group_id: groupId,
+        order_paper: { sale_date: { gt: saleDate } },
+      },
+      orderBy: { order_paper: { sale_date: 'asc' } },
+      select: {
+        id: true,
+        order_paper: { select: { sale_date: true } },
+        client_tray_transaction: {
+          select: {
+            client_id: true,
+            tray_type_id: true,
+            category: true,
+            trays_taken: true,
+            trays_returned: true,
+          },
+        },
+      },
+    });
   }
 
   async getNextSheet(

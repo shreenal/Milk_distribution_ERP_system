@@ -9,7 +9,10 @@ import { ClientTraysRepository } from '../client-trays.repository.js';
 import { TrayCalculationService } from '../../../../common/calculators/tray-calculation.service.js';
 import { WorkflowStateService } from '../../workflow/workflow-state.service.js';
 import { buildClientTrayKey } from '../../../../common/utils/client-tray-key.util.js';
-import { ReturnConflict } from '../../../../common/calculators/tray-calculation.service.js';
+import {
+  ReturnConflict,
+  type ClientTrayLedgerLine,
+} from '../../../../common/calculators/tray-calculation.service.js';
 import { CLIENT_TRAY_ERROR_MESSAGES } from '../client-trays.constants.js';
 
 @Injectable()
@@ -234,6 +237,12 @@ export class ClientTraysPropagationService {
       returnedByKey,
     );
 
+    // A cascade over a long backlog visits every later sheet on every
+    // finalize; an unchanged sheet is left alone (as the dairy cascade does).
+    if (this.isLedgerUnchanged(existingTransactions, lines)) {
+      return;
+    }
+
     await this.clientTraysRepository.replaceTrayTransactions(
       sheetId,
       lines.map((line) =>
@@ -241,6 +250,40 @@ export class ClientTraysPropagationService {
       ),
       tx,
     );
+  }
+
+  // Same comparison as ClientTraysService.isLedgerUnchanged (CT-5.14): same
+  // rows, same opening, taken, returned and closing.
+  private isLedgerUnchanged(
+    stored: Awaited<ReturnType<ClientTraysRepository['getTrayTransactions']>>,
+    lines: ClientTrayLedgerLine[],
+  ): boolean {
+    if (stored.length !== lines.length) {
+      return false;
+    }
+
+    const storedByKey = new Map(
+      stored.map((row) => [
+        buildClientTrayKey({
+          clientId: row.client_id,
+          trayTypeId: row.tray_type_id,
+          category: row.category,
+        }),
+        row,
+      ]),
+    );
+
+    return lines.every((line) => {
+      const row = storedByKey.get(buildClientTrayKey(line));
+
+      return (
+        row !== undefined &&
+        row.opening_balance === line.opening &&
+        row.trays_taken === line.taken &&
+        row.trays_returned === line.returned &&
+        row.closing_balance === line.closing
+      );
+    });
   }
 
   /**
@@ -266,28 +309,25 @@ export class ClientTraysPropagationService {
       throw new NotFoundException(`Order sheet ${startSheetId} not found`);
     }
 
-    let next = await this.clientTraysRepository.getNextSheet(
+    const later = await this.clientTraysRepository.getLaterSheetsWithLedger(
       startSheet.group_id,
       startSheet.order_paper.sale_date,
       tx,
     );
 
-    if (!next) {
+    if (later.length === 0) {
       return;
     }
 
     // Balances carried into the first later sheet. Updated as the walk goes.
     const carried = await this.clientTraysRepository.getOpeningBalances(
       startSheet.group_id,
-      next.order_paper.sale_date,
+      later[0].order_paper.sale_date,
       tx,
     );
 
-    while (next) {
-      const stored = await this.clientTraysRepository.getTrayTransactions(
-        next.id,
-        tx,
-      );
+    for (const next of later) {
+      const stored = next.client_tray_transaction;
 
       const takenByKey = new Map<string, number>();
       const returnedByKey = new Map<string, number | null>();
@@ -325,12 +365,6 @@ export class ClientTraysPropagationService {
           carried.delete(key);
         }
       }
-
-      next = await this.clientTraysRepository.getNextSheet(
-        next.group_id,
-        next.order_paper.sale_date,
-        tx,
-      );
     }
   }
 

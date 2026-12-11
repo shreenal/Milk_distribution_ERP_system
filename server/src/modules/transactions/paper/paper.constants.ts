@@ -1,4 +1,7 @@
-import { OrderPaperStatus } from '../../../generated/prisma/client.js';
+import {
+  OrderPaperStatus,
+  PaperAuditAction,
+} from '../../../generated/prisma/client.js';
 
 export const DATE_CONFIG = {
   MAX_FUTURE_DAYS: 30,
@@ -12,6 +15,14 @@ export const DATE_CONFIG = {
 } as const;
 
 export const PAPER_AUDIT_LIST_LIMIT = 500;
+
+export const INT32_MAX = 2147483647;
+// PA-5.4: above this a page is 400 (skip = (page - 1) * size stays far below int range).
+export const PAPER_LIST_MAX_PAGE = 100000;
+export const PAPER_PROBLEMS_LIST_LIMIT = 200;
+export const PAPER_STUCK_LIST_LIMIT = 100;
+export const PAPER_STUCK_MAX_DAYS = 3650;
+export const PAPER_VOIDED_LIST_LIMIT = 200;
 
 // PA-11.3: submit-night, submit-morning and finalize run every other module's
 // readiness checks (and finalize also rebuilds distributor transfers) inside one
@@ -58,6 +69,37 @@ export const ERROR_MESSAGES = {
   SHEETS_NOT_IN_PAPER: (ids: number[], paperId: number) =>
     `Sheet(s) ${ids.join(', ')} do not belong to paper ${paperId}`,
 
+  // Revision 3 (PA-5.7, PA-20.6): list and audit query validation.
+  INVALID_STATUS_FILTER: `status must be one of ${Object.values(OrderPaperStatus).join(', ')}`,
+  INVALID_SORT_ORDER: 'order must be asc or desc',
+  INVALID_INCLUDE: 'include must be summary',
+  DATE_RANGE_INVERTED: 'dateFrom cannot be later than dateTo',
+  INVALID_AUDIT_ACTION: `action must be one of ${Object.values(PaperAuditAction).join(', ')}`,
+  INVALID_AUDIT_FILTER_ID: (name: string) =>
+    `${name} must be a positive integer`,
+  // Revision 4
+  INVALID_QUERY_INT: (name: string) => `${name} must be an integer`,
+  QUERY_INT_TOO_LARGE: (name: string, max: number) =>
+    `${name} must be at most ${max}`,
+  INVALID_DAYS: `days must be an integer from 0 to ${PAPER_STUCK_MAX_DAYS}`,
+  EXPECTED_STATUS_MISMATCH: (
+    expected: OrderPaperStatus,
+    actual: OrderPaperStatus,
+  ) =>
+    `The paper is no longer ${expected} (it is ${actual}). Reload and try again.`,
+  SYNC_ONLY_DRAFT: (status: OrderPaperStatus) =>
+    `Sheets can only be synced while the paper is DRAFT (paper is ${status})`,
+  VOID_ONLY_DRAFT: (status: OrderPaperStatus) =>
+    `Only a DRAFT paper can be voided (paper is ${status})`,
+  VOID_HAS_DATA: (
+    orderLines: number,
+    collections: number,
+    allocations: number,
+  ) =>
+    `This paper holds saved data and cannot be voided (order lines: ${orderLines}, collection rows: ${collections}, vehicle allocations: ${allocations})`,
+  PROPAGATION_ROW_NOT_FOUND: 'Propagation row not found',
+  PROPAGATION_ROW_NOT_PROBLEM:
+    'This propagation row is not failed or stuck, so it cannot be retried or dismissed',
   // PA-6.4 / PA-7.4 / PA-8.6: every independent readiness failure is reported
   // together as { message, details[] }.
   NIGHT_NOT_READY: 'Night submission is not ready',

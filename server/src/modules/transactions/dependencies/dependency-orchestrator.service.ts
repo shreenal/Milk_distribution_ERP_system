@@ -97,27 +97,25 @@ export class DependencyOrchestratorService {
       );
     }
 
+    await this.clientTraysPropagationService.recalculateFromSheet(
+      context.sheetId,
+      context.tx,
+    );
+
+    // CT-15.1: refuse the change if a later sheet could no longer cover its
+    // own returns (the dry run throws a 409 with details). Runs in every
+    // status; for the latest sheet it is a single "no later sheet" lookup.
+    await this.clientTraysPropagationService.assertNoForwardReturnConflicts(
+      context.sheetId,
+      context.tx,
+    );
+
+    // The background cascade is queued only for a REOPENED paper; before
+    // that, finalize queues the forward propagation (PA-8.7).
     if (context.paperStatus === OrderPaperStatus.REOPENED) {
-      await this.clientTraysPropagationService.recalculateFromSheet(
-        context.sheetId,
-        context.tx,
-      );
-
-      // CT-15.1: refuse the correction if a later sheet could no longer
-      // cover its own returns (the dry run throws a 409 with details).
-      await this.clientTraysPropagationService.assertNoForwardReturnConflicts(
-        context.sheetId,
-        context.tx,
-      );
-
       await this.propagationOutboxRepository.enqueue(
         PROPAGATION_OUTBOX_TYPES.CLIENT_TRAYS_CASCADE_FROM_SHEET,
         context.paperId,
-        context.sheetId,
-        context.tx,
-      );
-    } else {
-      await this.clientTraysPropagationService.recalculateFromSheet(
         context.sheetId,
         context.tx,
       );

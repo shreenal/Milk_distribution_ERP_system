@@ -20,9 +20,7 @@ export function useDistributorProductRatesActive() {
   });
 }
 
-export function useDistributorProductRateById(
-  id: number | null,
-) {
+export function useDistributorProductRateById(id: number | null) {
   return useQuery({
     queryKey: ["distributor-product-rates", id],
     queryFn: () => distributorProductRatesApi.getById(id!),

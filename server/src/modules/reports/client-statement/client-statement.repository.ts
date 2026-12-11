@@ -4,13 +4,23 @@ import {
   SupplyCategory,
   OrderPaperStatus,
 } from '../../../generated/prisma/enums.js';
+import { PrismaOrTransaction } from '../../../types/transaction.types.js';
+// A REOPENED paper was finalized before; dropping it would change every later
+// statement's opening balance while the paper is open.
+const STATEMENT_STATUSES = [
+  OrderPaperStatus.FINALIZED,
+  OrderPaperStatus.REOPENED,
+];
 
 @Injectable()
 export class ClientStatementRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  async findClientById(clientId: number) {
-    return this.prisma.master_client.findUnique({
+  async findClientById(
+    clientId: number,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.master_client.findUnique({
       where: {
         id: clientId,
       },
@@ -28,8 +38,9 @@ export class ClientStatementRepository {
     category: SupplyCategory,
     from: Date,
     to: Date,
+    db: PrismaOrTransaction = this.prisma,
   ) {
-    return this.prisma.order_sheet_items.findMany({
+    return db.order_sheet_items.findMany({
       where: {
         client_id: clientId,
 
@@ -41,7 +52,7 @@ export class ClientStatementRepository {
 
         order_sheet: {
           order_paper: {
-            status: OrderPaperStatus.FINALIZED,
+            status: { in: STATEMENT_STATUSES },
             sale_date: {
               gte: from,
               lte: to,
@@ -52,41 +63,11 @@ export class ClientStatementRepository {
 
       select: {
         product_id: true,
+        // OD-10.4 / RP-2: the statement prints what the line froze, never the live catalog.
+        product_label: true,
+        order_unit_name: true,
         delivered_qty: true,
         final_bill_amount: true,
-
-        master_product: {
-          select: {
-            id: true,
-            code: true,
-            master_brand: {
-              select: {
-                id: true,
-                name: true,
-              },
-            },
-            master_product_group: {
-              select: {
-                id: true,
-                name: true,
-              },
-            },
-            master_product_type: {
-              select: {
-                id: true,
-                name: true,
-              },
-            },
-            master_packaging_type: {
-              select: {
-                id: true,
-                name: true,
-              },
-            },
-            packaging_size: true,
-            packaging_unit: true,
-          },
-        },
 
         order_sheet: {
           select: {
@@ -101,12 +82,14 @@ export class ClientStatementRepository {
     });
   }
 
-  async findFinalizedClientSalesBefore(
+  // M-2: summed in the database; the opening balance no longer loads every earlier row.
+  async sumFinalizedClientSalesBefore(
     clientId: number,
     category: SupplyCategory,
     beforeDate: Date,
+    db: PrismaOrTransaction = this.prisma,
   ) {
-    return this.prisma.order_sheet_items.findMany({
+    const result = await db.order_sheet_items.aggregate({
       where: {
         client_id: clientId,
 
@@ -118,7 +101,7 @@ export class ClientStatementRepository {
 
         order_sheet: {
           order_paper: {
-            status: OrderPaperStatus.FINALIZED,
+            status: { in: STATEMENT_STATUSES },
             sale_date: {
               lt: beforeDate,
             },
@@ -126,10 +109,9 @@ export class ClientStatementRepository {
         },
       },
 
-      select: {
-        final_bill_amount: true,
-      },
+      _sum: { final_bill_amount: true },
     });
+    return result._sum.final_bill_amount;
   }
 
   async findFinalizedClientCollections(
@@ -137,15 +119,16 @@ export class ClientStatementRepository {
     category: SupplyCategory,
     from: Date,
     to: Date,
+    db: PrismaOrTransaction = this.prisma,
   ) {
-    return this.prisma.client_collection.findMany({
+    return db.client_collection.findMany({
       where: {
         client_id: clientId,
         category,
 
         order_sheet: {
           order_paper: {
-            status: OrderPaperStatus.FINALIZED,
+            status: { in: STATEMENT_STATUSES },
             sale_date: {
               gte: from,
               lte: to,
@@ -174,19 +157,20 @@ export class ClientStatementRepository {
     });
   }
 
-  async findFinalizedClientCollectionsBefore(
+  async sumFinalizedClientCollectionsBefore(
     clientId: number,
     category: SupplyCategory,
     beforeDate: Date,
+    db: PrismaOrTransaction = this.prisma,
   ) {
-    return this.prisma.client_collection.findMany({
+    const result = await db.client_collection.aggregate({
       where: {
         client_id: clientId,
         category,
 
         order_sheet: {
           order_paper: {
-            status: OrderPaperStatus.FINALIZED,
+            status: { in: STATEMENT_STATUSES },
             sale_date: {
               lt: beforeDate,
             },
@@ -194,7 +178,7 @@ export class ClientStatementRepository {
         },
       },
 
-      select: {
+      _sum: {
         cash_collection: true,
         office_cash_collection: true,
         cheque_collection: true,
@@ -202,5 +186,16 @@ export class ClientStatementRepository {
         bank_deposit: true,
       },
     });
+    return result._sum;
+  }
+
+  // Sale dates up to `to` that are currently REOPENED (their figures can still change).
+  async findReopenedSaleDates(to: Date, db: PrismaOrTransaction = this.prisma) {
+    const rows = await db.order_paper.findMany({
+      where: { status: OrderPaperStatus.REOPENED, sale_date: { lte: to } },
+      select: { sale_date: true },
+      orderBy: { sale_date: 'asc' },
+    });
+    return rows.map((r) => r.sale_date);
   }
 }

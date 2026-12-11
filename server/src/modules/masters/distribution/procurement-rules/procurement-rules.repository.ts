@@ -5,6 +5,7 @@ import { PrismaService } from '../../../../prisma/prisma.service.js';
 
 import { CreateProcurementRuleDto } from './dto/create-procurement-rules.dto.js';
 import { UpdateProcurementRuleDto } from './dto/update-procurement-rules.dto.js';
+import { PrismaOrTransaction } from '../../../../types/transaction.types.js';
 
 const procurementRuleInclude = {
   master_distributor: true,
@@ -37,8 +38,8 @@ export class ProcurementRulesRepository {
     });
   }
 
-  findById(id: number) {
-    return this.prisma.distributor_procurement_rule.findUnique({
+  findById(id: number, db: PrismaOrTransaction = this.prisma) {
+    return db.distributor_procurement_rule.findUnique({
       where: { id },
       include: procurementRuleInclude,
     });
@@ -49,8 +50,9 @@ export class ProcurementRulesRepository {
     category: SupplyCategory,
     brandId: number,
     productGroupId: number,
+    db: PrismaOrTransaction = this.prisma,
   ) {
-    return this.prisma.distributor_procurement_rule.findUnique({
+    return db.distributor_procurement_rule.findUnique({
       where: {
         distributor_id_category_brand_id_product_group_id: {
           distributor_id: distributorId,
@@ -69,17 +71,50 @@ export class ProcurementRulesRepository {
     });
   }
 
-  update(id: number, dto: UpdateProcurementRuleDto) {
-    return this.prisma.distributor_procurement_rule.update({
+  update(
+    id: number,
+    dto: UpdateProcurementRuleDto,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.distributor_procurement_rule.update({
       where: { id },
       data: dto,
       include: procurementRuleInclude,
     });
   }
 
-  delete(id: number) {
-    return this.prisma.distributor_procurement_rule.delete({
+  delete(id: number, db: PrismaOrTransaction = this.prisma) {
+    return db.distributor_procurement_rule.delete({
       where: { id },
+    });
+  }
+
+  // OD-8.10: client categories whose supplier would be left with no active rule
+  // for the category once `excludeRuleId` stops counting.
+  async findClientCategoriesLosingSupplier(
+    distributorId: number,
+    category: SupplyCategory,
+    excludeRuleId: number,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    const otherActive = await db.distributor_procurement_rule.count({
+      where: {
+        distributor_id: distributorId,
+        category,
+        is_active: true,
+        id: { not: excludeRuleId },
+      },
+    });
+    if (otherActive > 0) return [];
+
+    return db.master_client_category.findMany({
+      where: {
+        supplier_distributor_id: distributorId,
+        category,
+        master_client: { is_active: true },
+      },
+      select: { client_id: true, master_client: { select: { name: true } } },
+      orderBy: { client_id: 'asc' },
     });
   }
 }

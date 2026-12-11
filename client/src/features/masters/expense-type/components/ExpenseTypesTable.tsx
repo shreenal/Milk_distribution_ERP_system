@@ -1,13 +1,9 @@
-import { Edit, Trash2 } from "lucide-react";
-
-import { Badge } from "@/shared/components/ui/badge";
-import { Button } from "@/shared/components/ui/button";
-
 import {
   MasterTable,
   MasterTableRow,
   MasterTableCell,
   MasterTableActions,
+  MasterStatusBadge,
 } from "../../shared/components";
 
 import type { ExpenseType } from "../types/expense-types.types";
@@ -36,11 +32,8 @@ export function ExpenseTypesTable({
           label: "Status",
           align: "center",
         },
-        {
-          label: "Actions",
-          align: "center",
-        },
       ]}
+      hasActions
       empty={expenseTypes.length === 0}
       emptyMessage="No expense types found"
     >
@@ -51,39 +44,16 @@ export function ExpenseTypesTable({
           </MasterTableCell>
 
           <MasterTableCell align="center">
-            <Badge
-              variant={
-                expenseType.is_active
-                  ? "default"
-                  : "secondary"
-              }
-            >
-              {expenseType.is_active
-                ? "Active"
-                : "Inactive"}
-            </Badge>
+            <MasterStatusBadge active={expenseType.is_active} />
           </MasterTableCell>
 
-          <MasterTableActions>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title="Edit expense type"
-              onClick={() => onEdit(expenseType.id)}
-            >
-              <Edit className="size-4" />
-            </Button>
-
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              title="Delete expense type"
-              onClick={() => onDelete(expenseType.id)}
-              disabled={isDeleting}
-            >
-              <Trash2 className="size-4" />
-            </Button>
-          </MasterTableActions>
+          <MasterTableActions
+            entity="expense-type"
+            name={expenseType.name}
+            onEdit={() => onEdit(expenseType.id)}
+            onDelete={() => onDelete(expenseType.id)}
+            isDeleting={isDeleting}
+          />
         </MasterTableRow>
       ))}
     </MasterTable>

@@ -31,12 +31,9 @@ import {
   toDecimal,
   toMoney,
 } from '../../../common/utils/money.util.js';
-import {
-  describeProduct,
-  describeVehicle,
-} from '../vehicle-allocation/vehicle-allocation.util.js';
+import { describeVehicle } from '../vehicle-allocation/vehicle-allocation.util.js';
 import { PurchaseRepository } from './purchase.repository.js';
-import { isStaleEntry } from './purchase.util.js';
+import { entryProductLabel, isStaleEntry } from './purchase.util.js';
 
 export type SavedPurchaseEntry = Awaited<
   ReturnType<PurchaseRepository['findPurchaseEntries']>
@@ -396,7 +393,7 @@ export class PurchaseBuilder {
         distributorName: entry.distributor.name,
         category: entry.category,
         productId: entry.product_id,
-        productName: describeProduct(entry.master_product),
+        productName: entryProductLabel(entry),
         deliverySession: entry.delivery_session,
         purchasedQty: Number(entry.purchased_qty),
         purchaseRate: Number(entry.purchase_rate),
@@ -520,6 +517,7 @@ export class PurchaseBuilder {
       row[amountField] = this.purchaseBillingService.calculate(
         Number(row[quantityField] ?? 0),
         Number(rate.purchaseRate),
+        rate.gstPercentage ?? 0,
         rate.pricingQuantity,
       ).purchaseAmount;
     }

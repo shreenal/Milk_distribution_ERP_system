@@ -90,7 +90,7 @@ describe('Vehicle Allocation and the Paper module', () => {
         ),
       ]);
       const msg = JSON.stringify(save.body);
-      expect(revert.status, JSON.stringify(revert.body)).toBe(201);
+      expect(revert.status, JSON.stringify(revert.body)).toBe(200);
       expect([200, 400], `run ${i}: ${msg}`).toContain(save.status);
 
       const rows = await vaRows(ctx, s.paperId, 'MORNING');

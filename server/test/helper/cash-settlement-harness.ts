@@ -314,6 +314,7 @@ function buildCs(ctx: OrdersCtx) {
           data: {
             order_paper_id: paperId,
             group_id: group.id,
+            group_name: group.name,
             delivery_session: 'NIGHT',
           },
         })

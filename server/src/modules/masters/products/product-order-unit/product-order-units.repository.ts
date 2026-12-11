@@ -4,6 +4,8 @@ import { PrismaService } from '../../../../prisma/prisma.service.js';
 
 import { CreateProductOrderUnitDto } from './dto/create-product-order-unit.dto.js';
 import { UpdateProductOrderUnitDto } from './dto/update-product-order-unit.dto.js';
+import { PrismaOrTransaction } from '../../../../types/transaction.types.js';
+import { countProductTransactionUsage } from '../../../../common/utils/product-usage.util.js';
 
 @Injectable()
 export class ProductOrderUnitsRepository {
@@ -20,8 +22,8 @@ export class ProductOrderUnitsRepository {
     });
   }
 
-  async findById(id: number) {
-    return this.prisma.product_order_unit.findUnique({
+  async findById(id: number, db: PrismaOrTransaction = this.prisma) {
+    return db.product_order_unit.findUnique({
       where: { id },
       include: {
         order_unit_type: true,
@@ -36,8 +38,12 @@ export class ProductOrderUnitsRepository {
     });
   }
 
-  async update(id: number, dto: UpdateProductOrderUnitDto) {
-    return this.prisma.product_order_unit.update({
+  async update(
+    id: number,
+    dto: UpdateProductOrderUnitDto,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.product_order_unit.update({
       where: { id },
       data: dto,
       include: { order_unit_type: true },
@@ -48,5 +54,11 @@ export class ProductOrderUnitsRepository {
     return this.prisma.product_order_unit.delete({
       where: { id },
     });
+  }
+
+  // OD-10.10: allocations, anomalies and transfers carry quantities in this unit
+  // with no snapshot, so they count as use too (same six tables as products).
+  async countUsage(id: number, db: PrismaOrTransaction = this.prisma) {
+    return countProductTransactionUsage(db, { product_order_unit_id: id });
   }
 }

@@ -147,7 +147,7 @@ describe('Purchase concurrency, failure and cross-module effects', () => {
           { reason: `PU-164 race ${i}` },
         ),
       ]);
-      expect(revert.status, body(revert)).toBe(201);
+      expect(revert.status, body(revert)).toBe(200);
       expect([200, 400], `run ${i}: ${body(save)}`).toContain(save.status);
       if (save.status === 200) {
         expect(await puEntries(ctx, s.paperId)).toHaveLength(1);

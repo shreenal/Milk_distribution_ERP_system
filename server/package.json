@@ -9,8 +9,8 @@
   "scripts": {
     "clean": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\"",
     "build": "npm run clean && nest build",
-    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
-    "start": "node dist/src/main.js",
+    "format": "prettier --write \"src/**/*{.ts,.md}\" \"test/**/*.ts\" \"*.md\" ",
+    "start": "node dist/main.js",
     "start:dev": "nest start --watch -b swc --type-check",
     "start:debug": "nest start --debug --watch -b swc",
     "start:prod": "node dist/main.js",
@@ -87,6 +87,7 @@
     "mysql2": "3.24.5",
     "multer": "^2.5.0",
     "js-yaml": "^5.4.1",
-    "minimatch": "^11.0.1"
+    "minimatch": "^11.0.1",
+    "effect": "^3.22.1"
   }
 }

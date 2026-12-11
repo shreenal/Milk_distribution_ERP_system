@@ -245,10 +245,14 @@ describe('DY-29 to DY-31 values and totals', () => {
     await setStoredReturn(ctx, later.paperId, a.v, a.trayTypeId, 3);
 
     const row = (await dtRow(ctx, later.paperId, a.v, a.trayTypeId))!;
-    await ctx.db.dairy_tray_transaction.update({
-      where: { id: row.id },
-      data: { opening_balance: 999, trays_taken: 999, closing_balance: 999 },
-    });
+    // [seam] chk_dtt_closing: closing must follow opening + taken - returned.
+    await ctx.db.$executeRaw`
+      UPDATE dairy_tray_transaction
+      SET opening_balance = 999,
+          trays_taken = 999,
+          closing_balance = 999 + 999 - COALESCE(trays_returned, 0)
+      WHERE id = ${row.id}
+    `;
 
     const r = await dt.get(later.paperId);
     expect(trayCell(rowOf(r.body, a.v.id), a.trayTypeId)).toEqual({

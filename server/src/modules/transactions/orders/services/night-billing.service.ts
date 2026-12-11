@@ -15,14 +15,12 @@ export class NightBillingService {
     orderedQty: number,
     sellingRate: number,
     gstPercentage: number,
-    gstInclusive: boolean,
     pricingQuantity: number,
   ): NightBillingResult {
     const r = this.finalBillingService.calculate(
       orderedQty,
       sellingRate,
       gstPercentage,
-      gstInclusive,
       pricingQuantity,
     );
     return {

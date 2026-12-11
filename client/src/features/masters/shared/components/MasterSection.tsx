@@ -1,5 +1,14 @@
 import type { ReactNode } from "react";
 
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/shared/components/ui/card";
+
 interface MasterSectionProps {
   title: string;
   description?: string;
@@ -16,34 +25,16 @@ export function MasterSection({
   className,
 }: MasterSectionProps) {
   return (
-    <section
-      className={`overflow-hidden rounded-xl border bg-background ${
-        className ?? ""
-      }`}
-    >
-      <div className="flex items-start justify-between border-b px-6 py-4">
-        <div>
-          <h2 className="text-lg font-semibold">
-            {title}
-          </h2>
+    <Card className={className}>
+      <CardHeader className="border-b">
+        <CardTitle className="text-lg">{title}</CardTitle>
 
-          {description && (
-            <p className="mt-1 text-sm text-muted-foreground">
-              {description}
-            </p>
-          )}
-        </div>
+        {description && <CardDescription>{description}</CardDescription>}
 
-        {action && (
-          <div className="shrink-0">
-            {action}
-          </div>
-        )}
-      </div>
+        {action && <CardAction>{action}</CardAction>}
+      </CardHeader>
 
-      <div className="p-6">
-        {children}
-      </div>
-    </section>
+      <CardContent className="space-y-4">{children}</CardContent>
+    </Card>
   );
 }

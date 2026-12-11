@@ -47,6 +47,8 @@ model client_tray_transaction {
   @@unique([order_sheet_id, client_id, tray_type_id, category])
   @@index([client_id])
   @@index([order_sheet_id])
+  @@index([tray_type_id])
+  @@index([client_id, tray_type_id, category])
 }
 
 model master_bank {
@@ -92,6 +94,9 @@ model master_client {
   categories                 master_client_category[]
   master_client_rate_product master_client_rate_product[]
   order_sheet_items          order_sheet_items[]
+
+  @@index([delivery_group_id])
+  @@index([owner_distributor_id])
 }
 
 model master_client_category {
@@ -113,6 +118,7 @@ model distributor_transfer {
   owner_distributor_id    Int
   product_id              Int
   transfer_qty            Decimal            @db.Decimal(10, 2)
+  product_label           String?
   created_at              DateTime           @default(now())
   updated_at              DateTime           @updatedAt
   order_paper             order_paper        @relation(fields: [order_paper_id], references: [id], onDelete: Cascade)
@@ -172,6 +178,7 @@ model master_distributor {
   purchase_entries             purchase_entry[]               @relation("DistributorPurchases")
   vehicle_allocation           vehicle_allocation[]
   owned_order_items            order_sheet_items[]            @relation("OrderItemOwner")
+  supplied_order_items         order_sheet_items[]            @relation("OrderItemSupplier")
 }
 
 model master_employee {
@@ -305,13 +312,15 @@ model product_tray_rule {
   tray_type_id          Int
   applies_to_packaging  Boolean                @default(true)
   is_active             Boolean                @default(true)
-  master_brand          master_brand?          @relation(fields: [brand_id], references: [id])
-  master_packaging_type master_packaging_type? @relation(fields: [packaging_type_id], references: [id])
-  master_product_group  master_product_group?  @relation(fields: [product_group_id], references: [id])
-  master_product_type   master_product_type?   @relation(fields: [product_type_id], references: [id])
+  // HI-2: null means "any" here, so a SetNull delete would silently turn a rule into a wildcard.
+  master_brand          master_brand?          @relation(fields: [brand_id], references: [id], onDelete: Restrict)
+  master_packaging_type master_packaging_type? @relation(fields: [packaging_type_id], references: [id], onDelete: Restrict)
+  master_product_group  master_product_group?  @relation(fields: [product_group_id], references: [id], onDelete: Restrict)
+  master_product_type   master_product_type?   @relation(fields: [product_type_id], references: [id], onDelete: Restrict)
   master_tray_type      master_tray_type       @relation(fields: [tray_type_id], references: [id])
 
   @@index([product_group_id, brand_id, product_type_id, packaging_type_id])
+  @@index([tray_type_id])
 }
 
 model master_product {
@@ -327,7 +336,6 @@ model master_product {
   created_at                   DateTime                       @default(now())
   updated_at                   DateTime                       @default(now()) @updatedAt
   gst_percentage               Decimal                        @default(0) @db.Decimal(5, 2)
-  is_gst_inclusive             Boolean                        @default(false)
   display_order                Int?
   show_by_default              Boolean                        @default(false)
   product_order_unit_id        Int
@@ -336,9 +344,9 @@ model master_product {
   distributor_priorities       distributor_product_priority[]
   vehicle_allocation_anomalies vehicle_allocation_anomaly[]
   master_brand                 master_brand                   @relation(fields: [brand_id], references: [id])
-  master_packaging_type        master_packaging_type?         @relation(fields: [packaging_type_id], references: [id])
+  master_packaging_type        master_packaging_type?         @relation(fields: [packaging_type_id], references: [id], onDelete: Restrict)
   master_product_group         master_product_group           @relation(fields: [product_group_id], references: [id])
-  master_product_type          master_product_type?           @relation(fields: [product_type_id], references: [id])
+  master_product_type          master_product_type?           @relation(fields: [product_type_id], references: [id], onDelete: Restrict)
   product_links                master_product_link[]
   order_sheet_items            order_sheet_items[]
   purchase_entries             purchase_entry[]
@@ -346,6 +354,10 @@ model master_product {
   order_sheet_product          order_sheet_product[]
 
   @@unique([brand_id, product_group_id, product_type_id, packaging_type_id, packaging_size, packaging_unit])
+  @@index([product_group_id])
+  @@index([product_type_id])
+  @@index([packaging_type_id])
+  @@index([product_order_unit_id])
 }
 
 model product_order_unit {
@@ -458,12 +470,16 @@ model order_paper {
   purchase_paper             purchase_paper?
   vehicle_allocation_paper   vehicle_allocation_paper[]
   audit_logs                 paper_audit_log[]
+
+  @@index([status])
 }
 
 model order_sheet {
   id                           Int                       @id @default(autoincrement())
   order_paper_id               Int
   group_id                     Int
+  // HI-1: route name as it was when the sheet was generated. Insert only, never updated.
+  group_name                   String
   delivery_session             DeliverySession
   no_operation                 Boolean                   @default(false)
   created_at                   DateTime                  @default(now())
@@ -495,38 +511,42 @@ model order_sheet_product {
 
   @@unique([order_sheet_id, product_id])
   @@index([order_sheet_id])
+  @@index([product_id])
 }
 
 model order_sheet_items {
-  id                    Int                 @id @default(autoincrement())
-  order_sheet_id        Int
-  client_id             Int
-  product_id            Int
-  created_at            DateTime            @default(now())
-  updated_at            DateTime            @default(now()) @updatedAt
-  delivered_qty         Decimal?            @db.Decimal(10, 2)
-  final_bill_amount     Decimal?            @db.Decimal(12, 2)
-  ordered_qty           Decimal?            @db.Decimal(10, 2)
-  final_gst_amount      Decimal?            @db.Decimal(12, 2)
-  final_gst_percentage  Decimal?            @db.Decimal(5, 2)
-  final_selling_rate    Decimal?            @db.Decimal(10, 2)
-  final_taxable_amount  Decimal?            @db.Decimal(12, 2)
-  night_bill_amount     Decimal?            @db.Decimal(12, 2)
-  night_selling_rate    Decimal?            @db.Decimal(10, 2)
-  product_link_id       Int
-  tray_type_id          Int?
-  units_per_order_unit  Int
-  pricing_quantity      Decimal             @db.Decimal(10, 3)
-  pricing_unit          PricingUnit
-  final_gst_inclusive   Boolean?
-  owner_distributor_id  Int?
-  resolved_via_fallback Boolean             @default(false)
-  owner_distributor     master_distributor? @relation("OrderItemOwner", fields: [owner_distributor_id], references: [id])
-  master_client         master_client       @relation(fields: [client_id], references: [id])
-  order_sheet           order_sheet         @relation(fields: [order_sheet_id], references: [id], onDelete: Cascade)
-  master_product        master_product      @relation(fields: [product_id], references: [id])
-  product_link          master_product_link @relation(fields: [product_link_id], references: [id])
-  master_tray_type      master_tray_type?   @relation(fields: [tray_type_id], references: [id])
+  id                      Int                 @id @default(autoincrement())
+  order_sheet_id          Int
+  client_id               Int
+  product_id              Int
+  created_at              DateTime            @default(now())
+  updated_at              DateTime            @default(now()) @updatedAt
+  delivered_qty           Decimal?            @db.Decimal(10, 2)
+  final_bill_amount       Decimal?            @db.Decimal(12, 2)
+  ordered_qty             Decimal?            @db.Decimal(10, 2)
+  final_gst_amount        Decimal?            @db.Decimal(12, 2)
+  final_gst_percentage    Decimal?            @db.Decimal(5, 2)
+  final_selling_rate      Decimal?            @db.Decimal(10, 2)
+  final_taxable_amount    Decimal?            @db.Decimal(12, 2)
+  night_bill_amount       Decimal?            @db.Decimal(12, 2)
+  night_selling_rate      Decimal?            @db.Decimal(10, 2)
+  product_link_id         Int
+  tray_type_id            Int?
+  units_per_order_unit    Int
+  pricing_quantity        Decimal             @db.Decimal(10, 3)
+  pricing_unit            PricingUnit
+  owner_distributor_id    Int
+  resolved_via_fallback   Boolean             @default(false)
+  supplier_distributor_id Int
+  product_label           String
+  order_unit_name         String
+  supplier_distributor    master_distributor  @relation("OrderItemSupplier", fields: [supplier_distributor_id], references: [id])
+  owner_distributor       master_distributor  @relation("OrderItemOwner", fields: [owner_distributor_id], references: [id])
+  master_client           master_client       @relation(fields: [client_id], references: [id])
+  order_sheet             order_sheet         @relation(fields: [order_sheet_id], references: [id], onDelete: Cascade)
+  master_product          master_product      @relation(fields: [product_id], references: [id])
+  product_link            master_product_link @relation(fields: [product_link_id], references: [id])
+  master_tray_type        master_tray_type?   @relation(fields: [tray_type_id], references: [id], onDelete: Restrict)
 
   @@unique([order_sheet_id, client_id, product_link_id])
   @@unique([order_sheet_id, client_id, product_id])
@@ -535,6 +555,8 @@ model order_sheet_items {
   @@index([order_sheet_id])
   @@index([product_id])
   @@index([owner_distributor_id])
+  @@index([supplier_distributor_id])
+  @@index([tray_type_id])
 }
 
 model roles {
@@ -544,20 +566,20 @@ model roles {
 }
 
 model users {
-  id             Int             @id @default(autoincrement())
-  role_id        Int
-  username       String          @unique
-  email          String          @unique
-  password       String
-  first_name     String
-  last_name      String
-  is_active      Boolean         @default(true)
-  created_at     DateTime        @default(now())
-  updated_at     DateTime        @default(now()) @updatedAt
-  role           roles           @relation(fields: [role_id], references: [id])
-  refresh_tokens refresh_token[]
-  purchase_papers_signed_off purchase_paper[] @relation("PurchasePaperSignOff")
-  paper_audit_logs           paper_audit_log[]   @relation("PaperAuditUser")
+  id                         Int               @id @default(autoincrement())
+  role_id                    Int
+  username                   String            @unique
+  email                      String            @unique
+  password                   String
+  first_name                 String
+  last_name                  String
+  is_active                  Boolean           @default(true)
+  created_at                 DateTime          @default(now())
+  updated_at                 DateTime          @default(now()) @updatedAt
+  role                       roles             @relation(fields: [role_id], references: [id])
+  refresh_tokens             refresh_token[]
+  purchase_papers_signed_off purchase_paper[]  @relation("PurchasePaperSignOff")
+  paper_audit_logs           paper_audit_log[] @relation("PaperAuditUser")
 }
 
 model refresh_token {
@@ -606,6 +628,9 @@ model vehicle_allocation {
   sourced_purchase_entries    purchase_entry[]         @relation("PurchaseEntrySourceAllocation")
 
   @@unique([vehicle_allocation_paper_id, vehicle_id, distributor_id, category, product_id])
+  @@index([product_id])
+  @@index([vehicle_id])
+  @@index([distributor_id])
 }
 
 model vehicle_allocation_anomaly {
@@ -633,51 +658,59 @@ model vehicle_allocation_anomaly {
 }
 
 model purchase_paper {
-  id             Int              @id @default(autoincrement())
-  order_paper_id Int              @unique
-  created_at     DateTime         @default(now())
-  updated_at     DateTime         @updatedAt
-  signed_off_at  DateTime?
-  signed_off_by  Int?
-  entries        purchase_entry[]
-  order_paper    order_paper      @relation(fields: [order_paper_id], references: [id], onDelete: Cascade)
-  signed_off_by_user users?       @relation("PurchasePaperSignOff", fields: [signed_off_by], references: [id], onDelete: SetNull)
+  id                 Int              @id @default(autoincrement())
+  order_paper_id     Int              @unique
+  created_at         DateTime         @default(now())
+  updated_at         DateTime         @updatedAt
+  signed_off_at      DateTime?
+  signed_off_by      Int?
+  entries            purchase_entry[]
+  order_paper        order_paper      @relation(fields: [order_paper_id], references: [id], onDelete: Cascade)
+  signed_off_by_user users?           @relation("PurchasePaperSignOff", fields: [signed_off_by], references: [id], onDelete: Restrict)
 
   @@index([order_paper_id])
 }
 
 model purchase_entry {
-  id                   Int                 @id @default(autoincrement())
-  purchase_paper_id    Int
-  vehicle_id           Int
-  product_id           Int
-  purchased_qty        Decimal             @db.Decimal(10, 2)
-  created_at           DateTime            @default(now())
-  updated_at           DateTime            @updatedAt
-  purchase_amount      Decimal             @db.Decimal(12, 2)
-  purchase_rate        Decimal             @db.Decimal(10, 2)
-  distributor_id       Int
-  gatepass_date        DateTime            @db.Date
-  category             SupplyCategory
-  product_link_id      Int
-  delivery_session     DeliverySession
-  source_allocation_id Int?
-  source_allocated_qty Decimal?            @db.Decimal(10, 2)
-  tray_type_id         Int?
-  units_per_order_unit Int
-  pricing_quantity     Decimal             @db.Decimal(10, 3)
-  pricing_unit         PricingUnit
-  source_allocation    vehicle_allocation? @relation("PurchaseEntrySourceAllocation", fields: [source_allocation_id], references: [id], onDelete: SetNull)
-  distributor          master_distributor  @relation("DistributorPurchases", fields: [distributor_id], references: [id])
-  master_product       master_product      @relation(fields: [product_id], references: [id])
-  product_link         master_product_link @relation(fields: [product_link_id], references: [id])
-  purchase_paper       purchase_paper      @relation(fields: [purchase_paper_id], references: [id], onDelete: Cascade)
-  master_vehicle       master_vehicle      @relation(fields: [vehicle_id], references: [id])
-  master_tray_type     master_tray_type?   @relation(fields: [tray_type_id], references: [id])
+  id                      Int                 @id @default(autoincrement())
+  purchase_paper_id       Int
+  vehicle_id              Int
+  product_id              Int
+  purchased_qty           Decimal             @db.Decimal(10, 2)
+  created_at              DateTime            @default(now())
+  updated_at              DateTime            @updatedAt
+  purchase_amount         Decimal             @db.Decimal(12, 2)
+  purchase_rate           Decimal             @db.Decimal(10, 2)
+  purchase_gst_percentage Decimal             @db.Decimal(5, 2)
+  purchase_taxable_amount Decimal             @db.Decimal(12, 2)
+  purchase_gst_amount     Decimal             @db.Decimal(12, 2)
+  distributor_id          Int
+  gatepass_date           DateTime            @db.Date
+  category                SupplyCategory
+  product_link_id         Int
+  delivery_session        DeliverySession
+  source_allocation_id    Int?
+  source_allocated_qty    Decimal?            @db.Decimal(10, 2)
+  tray_type_id            Int?
+  product_label           String
+  units_per_order_unit    Int
+  pricing_quantity        Decimal             @db.Decimal(10, 3)
+  pricing_unit            PricingUnit
+  source_allocation       vehicle_allocation? @relation("PurchaseEntrySourceAllocation", fields: [source_allocation_id], references: [id], onDelete: SetNull)
+  distributor             master_distributor  @relation("DistributorPurchases", fields: [distributor_id], references: [id])
+  master_product          master_product      @relation(fields: [product_id], references: [id])
+  product_link            master_product_link @relation(fields: [product_link_id], references: [id])
+  purchase_paper          purchase_paper      @relation(fields: [purchase_paper_id], references: [id], onDelete: Cascade)
+  master_vehicle          master_vehicle      @relation(fields: [vehicle_id], references: [id])
+  master_tray_type        master_tray_type?   @relation(fields: [tray_type_id], references: [id], onDelete: Restrict)
 
   @@unique([purchase_paper_id, delivery_session, vehicle_id, product_link_id])
   @@index([purchase_paper_id, vehicle_id])
   @@index([distributor_id])
+  @@index([product_id])
+  @@index([product_link_id])
+  @@index([vehicle_id])
+  @@index([tray_type_id])
 }
 
 model cash_route_settlement {
@@ -734,21 +767,21 @@ model cash_direct_collection {
 }
 
 model cash_bank_deposit {
-  id                Int         @id @default(autoincrement())
-  order_paper_id    Int
-  bank_id           Int
-  note_2000         Int         @default(0)
-  note_500          Int         @default(0)
-  note_200          Int         @default(0)
-  note_100          Int         @default(0)
-  note_50           Int         @default(0)
-  note_20           Int         @default(0)
-  note_10           Int         @default(0)
-  coins             Decimal     @default(0) @db.Decimal(12, 2)
-  created_at        DateTime    @default(now())
-  updated_at        DateTime    @updatedAt
-  bank              master_bank @relation(fields: [bank_id], references: [id])
-  order_paper       order_paper @relation(fields: [order_paper_id], references: [id], onDelete: Cascade)
+  id             Int         @id @default(autoincrement())
+  order_paper_id Int
+  bank_id        Int
+  note_2000      Int         @default(0)
+  note_500       Int         @default(0)
+  note_200       Int         @default(0)
+  note_100       Int         @default(0)
+  note_50        Int         @default(0)
+  note_20        Int         @default(0)
+  note_10        Int         @default(0)
+  coins          Decimal     @default(0) @db.Decimal(12, 2)
+  created_at     DateTime    @default(now())
+  updated_at     DateTime    @updatedAt
+  bank           master_bank @relation(fields: [bank_id], references: [id])
+  order_paper    order_paper @relation(fields: [order_paper_id], references: [id], onDelete: Cascade)
 
   @@index([order_paper_id])
   @@index([bank_id])
@@ -784,6 +817,7 @@ model dairy_tray_transaction {
   @@index([vehicle_id])
   @@index([tray_type_id])
   @@index([dairy_tray_paper_id])
+  @@index([vehicle_id, delivery_session, tray_type_id])
 }
 
 model propagation_outbox {
@@ -839,6 +873,7 @@ enum VehicleAllocationAnomalyStatus {
   FLAGGED
   RECONCILED
 }
+
 enum PaperAuditAction {
   GENERATED
   GENERATED_BACKFILL
@@ -850,6 +885,9 @@ enum PaperAuditAction {
   SHEET_OPERATION_CHANGED
   PROPAGATION_RETRIED
   PROPAGATION_DISMISSED
+  ORDER_REPRICED
+  PURCHASE_RATES_RECALCULATED
+  PURCHASE_TRAYS_REEVALUATED
 }
 
 model paper_audit_log {
@@ -863,8 +901,41 @@ model paper_audit_log {
   details        Json?
   created_at     DateTime          @default(now())
   order_paper    order_paper       @relation(fields: [order_paper_id], references: [id], onDelete: Cascade)
-  user           users?            @relation("PaperAuditUser", fields: [user_id], references: [id], onDelete: SetNull)
+  user           users?            @relation("PaperAuditUser", fields: [user_id], references: [id], onDelete: Restrict)
 
   @@index([order_paper_id, created_at])
   @@index([user_id])
+}
+
+// PA-21: record of a voided paper. No relation on purpose: the paper row and
+// its audit rows (which cascade) no longer exist.
+model paper_void_log {
+  id         Int              @id @default(autoincrement())
+  paper_id   Int
+  order_date DateTime         @db.Date
+  sale_date  DateTime         @db.Date
+  status     OrderPaperStatus
+  reason     String
+  user_id    Int?
+  details    Json?
+  created_at DateTime         @default(now())
+
+  @@index([sale_date])
+}
+
+// H-3: durable change log for money-affecting edits that are not Paper actions.
+// No relations on purpose (like paper_void_log): rows survive deletion of a paper or user.
+model change_audit_log {
+  id             Int      @id @default(autoincrement())
+  entity         String
+  entity_id      Int?
+  order_paper_id Int?
+  action         String
+  user_id        Int?
+  details        Json?
+  created_at     DateTime @default(now())
+
+  @@index([entity, entity_id])
+  @@index([order_paper_id, created_at])
+  @@index([created_at])
 }

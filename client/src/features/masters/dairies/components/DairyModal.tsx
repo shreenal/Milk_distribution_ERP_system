@@ -1,31 +1,19 @@
-import { useEffect, useState } from "react";
-
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/shared/components/ui/dialog";
-
+import { useState, type FormEvent } from "react";
 import { Input } from "@/shared/components/ui/input";
-import { Label } from "@/shared/components/ui/label";
-import { Button } from "@/shared/components/ui/button";
-import { Switch } from "@/shared/components/ui/switch";
-
-import type {
-  CreateDairyRequest,
-  Dairy,
-  UpdateDairyRequest,
-} from "../types/dairies.types";
+import type { CreateDairyRequest, Dairy } from "../types/dairies.types";
+import {
+  MasterActiveField,
+  MasterField,
+  MasterFormFooter,
+  MasterFormModal,
+} from "../../shared/components";
 
 interface DairyModalProps {
   open: boolean;
   dairy: Dairy | null;
   isSubmitting?: boolean;
   onClose: () => void;
-  onSubmit: (
-    data: CreateDairyRequest | UpdateDairyRequest,
-  ) => Promise<void>;
+  onSubmit: (data: CreateDairyRequest) => Promise<void>;
 }
 
 export function DairyModal({
@@ -35,140 +23,163 @@ export function DairyModal({
   onClose,
   onSubmit,
 }: DairyModalProps) {
-  const [name, setName] = useState("");
-  const [city, setCity] = useState("");
-  const [isActive, setIsActive] = useState(true);
+  return (
+    // <Dialog
+    //   open={open}
+    //   onOpenChange={(value) => {
+    //     if (!value && !isSubmitting) {
+    //       onClose();
+    //     }
+    //   }}
+    // >
+    //   <DialogContent>
+    //     <DialogHeader>
+    //       <DialogTitle>
+    //         {dairy ? "Edit Dairy" : "Add Dairy"}
+    //       </DialogTitle>
+    //     </DialogHeader>
+
+    //     {/* Mounted only while open, so state is initialised once per open and
+    //         background refetches cannot overwrite what the user is typing. */}
+    //     {open && (
+    //       <DairyModalForm
+    //         key={dairy?.id ?? "new"}
+    //         dairy={dairy}
+    //         isSubmitting={isSubmitting}
+    //         onClose={onClose}
+    //         onSubmit={onSubmit}
+    //       />
+    //     )}
+    //   </DialogContent>
+    // </Dialog>
+    <MasterFormModal
+      open={open}
+      title={dairy ? "Edit Dairy" : "Add Dairy"}
+      isSubmitting={isSubmitting}
+      onClose={onClose}
+    >
+      <DairyModalForm
+        key={dairy?.id ?? "new"}
+        dairy={dairy}
+        isSubmitting={isSubmitting}
+        onClose={onClose}
+        onSubmit={onSubmit}
+      />
+    </MasterFormModal>
+  );
+}
+
+type DairyModalFormProps = Omit<DairyModalProps, "open">;
+
+function DairyModalForm({
+  dairy,
+  isSubmitting = false,
+  onClose,
+  onSubmit,
+}: DairyModalFormProps) {
+  const [name, setName] = useState(dairy?.name ?? "");
+  const [city, setCity] = useState(dairy?.city ?? "");
+  const [isActive, setIsActive] = useState(dairy?.is_active ?? true);
 
   const isEditing = dairy !== null;
+  const trimmedName = name.trim();
 
-  useEffect(() => {
-    if (dairy) {
-      setName(dairy.name);
-      setCity(dairy.city ?? "");
-      setIsActive(dairy.is_active);
-    } else {
-      setName("");
-      setCity("");
-      setIsActive(true);
-    }
-  }, [dairy, open]);
-
-  const handleSubmit = async (
-    event: React.FormEvent,
-  ) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (!name.trim()) {
+    if (isSubmitting || !trimmedName) {
       return;
     }
 
+    // An empty city is sent as null so it clears on edit; the backend DTO
+    // skips validation for null (IsOptional).
     await onSubmit({
-      name: name.trim(),
+      name: trimmedName,
       city: city.trim() || null,
       is_active: isActive,
     });
   };
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(value) => {
-        if (!value && !isSubmitting) {
-          onClose();
-        }
-      }}
-    >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>
-            {isEditing ? "Edit Dairy" : "Add Dairy"}
-          </DialogTitle>
-        </DialogHeader>
+    <form onSubmit={handleSubmit} className="space-y-5">
+      {/* <Field>
+        <FieldLabel htmlFor="dairy-name">
+          Name <span className="text-destructive">*</span>
+        </FieldLabel> */}
+      <MasterField label="Name" htmlFor="dairy-name" required>
+        <Input
+          id="dairy-name"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          maxLength={100}
+          required
+          disabled={isSubmitting}
+          placeholder="Enter dairy name"
+        />
+      </MasterField>
 
-        <form
-          onSubmit={handleSubmit}
-          className="space-y-5"
+      {/* <Field>
+        <FieldLabel htmlFor="dairy-city">
+          City
+        </FieldLabel> */}
+      <MasterField label="City" htmlFor="dairy-city">
+        <Input
+          id="dairy-city"
+          value={city}
+          onChange={(event) => setCity(event.target.value)}
+          maxLength={100}
+          disabled={isSubmitting}
+          placeholder="Enter city"
+        />
+      </MasterField>
+
+      {/* <Field orientation="horizontal">
+        <FieldContent>
+          <FieldLabel htmlFor="dairy-active">Active</FieldLabel>
+
+          <FieldDescription>
+            Inactive dairies are left out of the active list used for selection.
+          </FieldDescription>
+        </FieldContent>
+
+        <Switch
+          id="dairy-active"
+          checked={isActive}
+          onCheckedChange={setIsActive}
+          disabled={isSubmitting}
+        />
+      </Field> */}
+      <MasterActiveField
+        id="dairy-active"
+        checked={isActive}
+        onCheckedChange={setIsActive}
+        disabled={isSubmitting}
+        description="Inactive dairies are left out of the active list used for selection."
+      />
+      {/* <div className="flex justify-end gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={onClose}
+          disabled={isSubmitting}
         >
-          <div className="space-y-2">
-            <Label htmlFor="dairy-name">
-              Name <span className="text-destructive">*</span>
-            </Label>
+          Cancel
+        </Button>
 
-            <Input
-              id="dairy-name"
-              value={name}
-              onChange={(event) =>
-                setName(event.target.value)
-              }
-              maxLength={100}
-              required
-              disabled={isSubmitting}
-              placeholder="Enter dairy name"
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="dairy-city">
-              City
-            </Label>
-
-            <Input
-              id="dairy-city"
-              value={city}
-              onChange={(event) =>
-                setCity(event.target.value)
-              }
-              maxLength={100}
-              disabled={isSubmitting}
-              placeholder="Enter city"
-            />
-          </div>
-
-          <div className="flex items-center justify-between">
-            <div>
-              <Label htmlFor="dairy-active">
-                Active
-              </Label>
-
-              <p className="text-xs text-muted-foreground">
-                Inactive dairies cannot be used as active
-                master data.
-              </p>
-            </div>
-
-            <Switch
-              id="dairy-active"
-              checked={isActive}
-              onCheckedChange={setIsActive}
-              disabled={isSubmitting}
-            />
-          </div>
-
-          <div className="flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={onClose}
-              disabled={isSubmitting}
-            >
-              Cancel
-            </Button>
-
-            <Button
-              type="submit"
-              disabled={
-                isSubmitting || !name.trim()
-              }
-            >
-              {isSubmitting
-                ? "Saving..."
-                : isEditing
-                  ? "Update Dairy"
-                  : "Create Dairy"}
-            </Button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
+        <Button type="submit" disabled={isSubmitting || !trimmedName}>
+          {isSubmitting
+            ? "Saving..."
+            : isEditing
+              ? "Update Dairy"
+              : "Create Dairy"}
+        </Button>
+      </div> */}
+      <MasterFormFooter
+        isSubmitting={isSubmitting}
+        canSubmit={!!trimmedName}
+        submitLabel={isEditing ? "Update Dairy" : "Create Dairy"}
+        onCancel={onClose}
+      />
+    </form>
   );
 }

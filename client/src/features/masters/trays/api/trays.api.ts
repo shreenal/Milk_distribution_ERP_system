@@ -9,43 +9,31 @@ import type {
 
 export const traysApi = {
   async getAll() {
-    const response = await http.get<TrayTypesList>(
-      "/api/tray-types"
-    );
+    const response = await http.get<TrayTypesList>("/api/tray-types");
 
     return response.data;
   },
 
   async getActive() {
-    const response = await http.get<TrayTypesList>(
-      "/api/tray-types/active"
-    );
+    const response = await http.get<TrayTypesList>("/api/tray-types/active");
 
     return response.data;
   },
 
   async getById(id: number) {
-    const response = await http.get<TrayType>(
-      `/api/tray-types/${id}`
-    );
+    const response = await http.get<TrayType>(`/api/tray-types/${id}`);
 
     return response.data;
   },
 
   async create(data: CreateTrayTypeInput) {
-    const response = await http.post<TrayType>(
-      "/api/tray-types",
-      data
-    );
+    const response = await http.post<TrayType>("/api/tray-types", data);
 
     return response.data;
   },
 
   async update(id: number, data: UpdateTrayTypeInput) {
-    const response = await http.patch<TrayType>(
-      `/api/tray-types/${id}`,
-      data
-    );
+    const response = await http.patch<TrayType>(`/api/tray-types/${id}`, data);
 
     return response.data;
   },

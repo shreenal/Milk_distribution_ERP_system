@@ -1,6 +1,10 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service.js';
-import { Prisma } from '../../../generated/prisma/client.js';
+import {
+  OrderPaperStatus,
+  PaperAuditAction,
+  Prisma,
+} from '../../../generated/prisma/client.js';
 import { PrismaOrTransaction } from '../../../types/transaction.types.js';
 import { STALE_DATA_MESSAGE } from './purchase.constants.js';
 import { isUniqueViolation } from '../../../common/transactions/db-errors.js';
@@ -130,18 +134,7 @@ export class PurchaseRepository {
       include: {
         distributor: true,
         master_vehicle: true,
-        master_product: {
-          include: {
-            ...labelledProductInclude,
-            product_order_unit: {
-              select: {
-                units_per_order_unit: true,
-                pricing_quantity: true,
-                pricing_unit: true,
-              },
-            },
-          },
-        },
+        master_product: { include: labelledProductInclude },
       },
       orderBy: { id: 'asc' },
     });
@@ -422,6 +415,30 @@ export class PurchaseRepository {
     );
   }
 
+  // PD-25 (amended): audit entry written in the recalculation's transaction.
+  // Written here, not through the Paper repository, so Purchase does not depend on Paper.
+  async createRateRecalculationAudit(
+    entry: {
+      paperId: number;
+      userId: number;
+      reason: string;
+      details: Prisma.InputJsonValue;
+    },
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.paper_audit_log.create({
+      data: {
+        order_paper_id: entry.paperId,
+        action: PaperAuditAction.PURCHASE_RATES_RECALCULATED,
+        from_status: OrderPaperStatus.REOPENED,
+        to_status: OrderPaperStatus.REOPENED,
+        user_id: entry.userId,
+        reason: entry.reason,
+        details: entry.details,
+      },
+    });
+  }
+
   // PD-38: records the sign-off without moving the token again (the explicit
   // updated_at wins over @updatedAt).
   async recordSignOff(
@@ -434,6 +451,29 @@ export class PurchaseRepository {
     await db.purchase_paper.update({
       where: { id: purchasePaperId },
       data: { signed_off_at: at, signed_off_by: userId, updated_at: token },
+    });
+  }
+
+  async createTrayReevaluationAudit(
+    entry: {
+      paperId: number;
+      userId: number;
+      status: OrderPaperStatus;
+      reason: string;
+      details: Prisma.InputJsonValue;
+    },
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.paper_audit_log.create({
+      data: {
+        order_paper_id: entry.paperId,
+        action: PaperAuditAction.PURCHASE_TRAYS_REEVALUATED,
+        from_status: entry.status,
+        to_status: entry.status,
+        user_id: entry.userId,
+        reason: entry.reason,
+        details: entry.details,
+      },
     });
   }
 }

@@ -13,7 +13,7 @@ export function useClientProductRates() {
 
 export function useClientProductRatesActive() {
   return useQuery({
-    queryKey: ["client-product-rates-active"],
+    queryKey: ["client-product-rates", "active"],
     queryFn: () => ClientProductRatesApi.getActive(),
     staleTime: 1000 * 60 * 5,
     gcTime: 1000 * 60 * 10,

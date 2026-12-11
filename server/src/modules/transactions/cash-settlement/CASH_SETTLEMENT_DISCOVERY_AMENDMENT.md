@@ -10,25 +10,25 @@ Run: backend 160 of 161, frontend 13 of 14 on the first run. Both failures were 
 
 Old row:
 
-| ID | Given / When | Then | Evidence | Impl |
-| --- | --- | --- | --- | --- |
-| S-121 | A Collections cash save and a Cash Settlement save race | One winner | PA-11.1 \[I\] | OK |
+| ID    | Given / When                                            | Then       | Evidence      | Impl |
+| ----- | ------------------------------------------------------- | ---------- | ------------- | ---- |
+| S-121 | A Collections cash save and a Cash Settlement save race | One winner | PA-11.1 \[I\] | OK   |
 
 New rows:
 
-| ID | Given / When | Then | Evidence | Impl |
-| --- | --- | --- | --- | --- |
-| S-121 | A Collections save that changes a `cash_collection` and a Cash Settlement save (holding the token it loaded) race | Collections is always 200: it advances whatever `order_paper.updated_at` is current and never sends or compares a Cash Settlement token. The Cash Settlement save is 200 or 409. If Collections commits first the Cash Settlement save is 409 and writes nothing. If the Cash Settlement save commits first both are 200. The token moves forward either way and the route cash is the saved value | CD-7.2, CS-10.3, PA-11.1 | OK (verified by test run) |
-| S-121b | A Cash Settlement save, then a Collections cash save (no Cash Settlement token involved) | Both 200. The token moves forward twice | CD-7.2 | OK (verified by test run) |
+| ID     | Given / When                                                                                                      | Then                                                                                                                                                                                                                                                                                                                                                                                               | Evidence                 | Impl                      |
+| ------ | ----------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | ------------------------- |
+| S-121  | A Collections save that changes a `cash_collection` and a Cash Settlement save (holding the token it loaded) race | Collections is always 200: it advances whatever `order_paper.updated_at` is current and never sends or compares a Cash Settlement token. The Cash Settlement save is 200 or 409. If Collections commits first the Cash Settlement save is 409 and writes nothing. If the Cash Settlement save commits first both are 200. The token moves forward either way and the route cash is the saved value | CD-7.2, CS-10.3, PA-11.1 | OK (verified by test run) |
+| S-121b | A Cash Settlement save, then a Collections cash save (no Cash Settlement token involved)                          | Both 200. The token moves forward twice                                                                                                                                                                                                                                                                                                                                                            | CD-7.2                   | OK (verified by test run) |
 
 Why the old row was wrong: "one winner" was an inference [I] from PA-11.1 (serializable transactions). It treated the coupling as a mutual compare-and-fail between the two modules. CD-7.2 and CS-10.3 describe a one-way effect: a changed Collections cash amount advances Cash Settlement's token, so an **already open** Cash Settlement screen is stale on its next save. Collections itself is never refused because of that token. The deterministic half of the rule (Collections first, then a Cash Settlement save with the old token is 409) is S-120.
 
 ## 2. Add to the F3 table (new scenarios)
 
-| ID | Given / When | Then | Evidence | Impl |
-| --- | --- | --- | --- | --- |
+| ID     | Given / When                                                                         | Then                                                                                                          | Evidence        | Impl                      |
+| ------ | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- | --------------- | ------------------------- |
 | S-152b | The user adds an expense line and leaves the amount at 0, then presses Save expenses | The screen shows the "Invalid expense" error toast and sends nothing (the page refuses any amount below 0.01) | CS-5.4, CS-18.4 | OK (verified by test run) |
-| S-121b | see above | | CD-7.2 | OK (verified by test run) |
+| S-121b | see above                                                                            |                                                                                                               | CD-7.2          | OK (verified by test run) |
 
 ## 3. Frontend contract note (CS-18)
 
@@ -44,20 +44,20 @@ Specs: `src/modules/transactions/cash-settlement/cash-settlement.scenario.*.spec
 
 #### G1. Result of the first run
 
-| File | Tests | Result |
-| --- | --- | --- |
-| access | 7 | pass |
-| reads | 21 | pass |
-| validation | 43 | pass |
-| workflow | 22 | pass |
-| expenses | 14 | pass |
-| denominations | 7 | pass |
-| direct | 9 | pass |
-| deposits | 7 | pass |
-| concurrency | 19 | 18 pass, 1 fail (S-121) |
-| gates | 12 | pass |
-| **Backend total** | **161** | **160 pass, 1 fail** |
-| UI | 14 | 13 pass, 1 fail (S-152) |
+| File              | Tests   | Result                  |
+| ----------------- | ------- | ----------------------- |
+| access            | 7       | pass                    |
+| reads             | 21      | pass                    |
+| validation        | 43      | pass                    |
+| workflow          | 22      | pass                    |
+| expenses          | 14      | pass                    |
+| denominations     | 7       | pass                    |
+| direct            | 9       | pass                    |
+| deposits          | 7       | pass                    |
+| concurrency       | 19      | 18 pass, 1 fail (S-121) |
+| gates             | 12      | pass                    |
+| **Backend total** | **161** | **160 pass, 1 fail**    |
+| UI                | 14      | 13 pass, 1 fail (S-152) |
 
 #### G2. Failures and their cause
 
@@ -70,10 +70,10 @@ Everything marked "Implemented, not yet run" in section F3 now passes on the bac
 
 #### G4. Scenarios without a test
 
-| Scenario | Reason |
-| --- | --- |
-| S-53 | A real Paper submit needs preconditions outside this module (same blocker as Orders S-124 and Collections S-58) |
-| Submit and finalize in S-119 | Same reason; revert, reopen and no-operation are covered |
+| Scenario                     | Reason                                                                                                          |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| S-53                         | A real Paper submit needs preconditions outside this module (same blocker as Orders S-124 and Collections S-58) |
+| Submit and finalize in S-119 | Same reason; revert, reopen and no-operation are covered                                                        |
 
 ## 5. Update the F4 "Still open" list
 

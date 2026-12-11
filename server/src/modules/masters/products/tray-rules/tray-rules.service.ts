@@ -14,7 +14,9 @@ import { TrayTypesRepository } from '../tray-types/tray-types.repository.js';
 import { CreateTrayRuleDto } from './dto/create-tray-rule.dto.js';
 import { UpdateTrayRuleDto } from './dto/update-tray-rule.dto.js';
 import { TrayRulesRepository } from './tray-rules.repository.js';
-
+import { PrismaService } from '../../../../prisma/prisma.service.js';
+import { PrismaOrTransaction } from '../../../../types/transaction.types.js';
+import { runSerializableTransaction } from '../../../../common/transactions/transaction-runner.js';
 @Injectable()
 export class TrayRulesService {
   constructor(
@@ -24,6 +26,7 @@ export class TrayRulesService {
     private readonly productTypesRepository: ProductTypesRepository,
     private readonly packagingTypesRepository: PackagingTypesRepository,
     private readonly trayTypesRepository: TrayTypesRepository,
+    private readonly prisma: PrismaService,
   ) {}
 
   findAll() {
@@ -45,58 +48,78 @@ export class TrayRulesService {
   }
 
   async create(dto: CreateTrayRuleDto) {
-    await this.validateReferences(dto);
+    // OD-10.11 / OD-10.12: the tray-type status check and the write are one transaction.
+    return runSerializableTransaction(this.prisma, async (tx) => {
+      await this.validateReferences(dto, tx);
+      if (dto.is_active !== false)
+        await this.assertTrayTypeActive(dto.tray_type_id, tx);
 
-    const duplicate = await this.trayRulesRepository.findDuplicate(
-      dto.product_group_id ?? null,
-      dto.brand_id ?? null,
-      dto.product_type_id ?? null,
-      dto.packaging_type_id ?? null,
-      dto.tray_type_id,
-    );
+      const duplicate = await this.trayRulesRepository.findDuplicate(
+        dto.product_group_id ?? null,
+        dto.brand_id ?? null,
+        dto.product_type_id ?? null,
+        dto.packaging_type_id ?? null,
+        dto.tray_type_id,
+        tx,
+      );
 
-    if (duplicate) {
-      throw new ConflictException('Tray rule already exists.');
-    }
+      if (duplicate) {
+        throw new ConflictException('Tray rule already exists.');
+      }
 
-    return this.trayRulesRepository.create(dto);
+      return this.trayRulesRepository.create(dto, tx);
+    });
   }
 
   async update(id: number, dto: UpdateTrayRuleDto) {
-    const existing = await this.findById(id);
+    return runSerializableTransaction(this.prisma, async (tx) => {
+      const existing = await this.trayRulesRepository.findById(id, tx);
+      if (!existing) throw new NotFoundException('Tray rule not found.');
 
-    const data = {
-      product_group_id:
-        dto.product_group_id !== undefined
-          ? dto.product_group_id
-          : existing.product_group_id,
-      brand_id: dto.brand_id !== undefined ? dto.brand_id : existing.brand_id,
-      product_type_id:
-        dto.product_type_id !== undefined
-          ? dto.product_type_id
-          : existing.product_type_id,
-      packaging_type_id:
-        dto.packaging_type_id !== undefined
-          ? dto.packaging_type_id
-          : existing.packaging_type_id,
-      tray_type_id: dto.tray_type_id ?? existing.tray_type_id,
-    };
+      const data = {
+        product_group_id:
+          dto.product_group_id !== undefined
+            ? dto.product_group_id
+            : existing.product_group_id,
+        brand_id: dto.brand_id !== undefined ? dto.brand_id : existing.brand_id,
+        product_type_id:
+          dto.product_type_id !== undefined
+            ? dto.product_type_id
+            : existing.product_type_id,
+        packaging_type_id:
+          dto.packaging_type_id !== undefined
+            ? dto.packaging_type_id
+            : existing.packaging_type_id,
+        tray_type_id: dto.tray_type_id ?? existing.tray_type_id,
+      };
 
-    await this.validateReferences(data);
+      await this.validateReferences(data, tx);
 
-    const duplicate = await this.trayRulesRepository.findDuplicate(
-      data.product_group_id,
-      data.brand_id,
-      data.product_type_id,
-      data.packaging_type_id,
-      data.tray_type_id,
-    );
+      const willBeActive = dto.is_active ?? existing.is_active;
+      const reactivated = dto.is_active === true && !existing.is_active;
+      const repointed =
+        dto.tray_type_id !== undefined &&
+        dto.tray_type_id !== existing.tray_type_id;
 
-    if (duplicate && duplicate.id !== id) {
-      throw new ConflictException('Tray rule already exists.');
-    }
+      if (willBeActive && (reactivated || repointed)) {
+        await this.assertTrayTypeActive(data.tray_type_id, tx);
+      }
 
-    return this.trayRulesRepository.update(id, dto);
+      const duplicate = await this.trayRulesRepository.findDuplicate(
+        data.product_group_id,
+        data.brand_id,
+        data.product_type_id,
+        data.packaging_type_id,
+        data.tray_type_id,
+        tx,
+      );
+
+      if (duplicate && duplicate.id !== id) {
+        throw new ConflictException('Tray rule already exists.');
+      }
+
+      return this.trayRulesRepository.update(id, dto, tx);
+    });
   }
 
   async delete(id: number) {
@@ -105,23 +128,27 @@ export class TrayRulesService {
     return this.trayRulesRepository.delete(id);
   }
 
-  private async validateReferences(data: {
-    product_group_id?: number | null;
-    brand_id?: number | null;
-    product_type_id?: number | null;
-    packaging_type_id?: number | null;
-    tray_type_id: number;
-  }) {
+  private async validateReferences(
+    data: {
+      product_group_id?: number | null;
+      brand_id?: number | null;
+      product_type_id?: number | null;
+      packaging_type_id?: number | null;
+      tray_type_id: number;
+    },
+    db?: PrismaOrTransaction,
+  ) {
     if (data.product_group_id != null) {
       const productGroup = await this.productGroupRepository.findById(
         data.product_group_id,
+        db,
       );
       if (!productGroup)
         throw new NotFoundException('Product group not found.');
     }
 
     if (data.brand_id != null) {
-      const brand = await this.brandsRepository.findById(data.brand_id);
+      const brand = await this.brandsRepository.findById(data.brand_id, db);
       if (!brand) throw new NotFoundException('Brand not found.');
     }
 
@@ -129,6 +156,7 @@ export class TrayRulesService {
     if (data.product_type_id != null) {
       productType = await this.productTypesRepository.findById(
         data.product_type_id,
+        db,
       );
       if (!productType) throw new NotFoundException('Product type not found.');
     }
@@ -136,12 +164,16 @@ export class TrayRulesService {
     if (data.packaging_type_id != null) {
       const packagingType = await this.packagingTypesRepository.findById(
         data.packaging_type_id,
+        db,
       );
       if (!packagingType)
         throw new NotFoundException('Packaging type not found.');
     }
 
-    const trayType = await this.trayTypesRepository.findById(data.tray_type_id);
+    const trayType = await this.trayTypesRepository.findById(
+      data.tray_type_id,
+      db,
+    );
     if (!trayType) throw new NotFoundException('Tray type not found.');
 
     if (
@@ -163,6 +195,18 @@ export class TrayRulesService {
     if (trayType.brand_id !== effectiveBrandId) {
       throw new BadRequestException(
         "Tray type does not belong to the rule's brand.",
+      );
+    }
+  }
+
+  private async assertTrayTypeActive(
+    trayTypeId: number,
+    db: PrismaOrTransaction,
+  ) {
+    const trayType = await this.trayTypesRepository.findById(trayTypeId, db);
+    if (trayType && !trayType.is_active) {
+      throw new BadRequestException(
+        'Tray type is inactive. Activate it or choose another tray type.',
       );
     }
   }

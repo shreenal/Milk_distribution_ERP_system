@@ -12,7 +12,7 @@ export function useGroups() {
 
 export function useGroupsActive() {
   return useQuery({
-    queryKey: ["groups-active"],
+    queryKey: ["groups", "active"],
     queryFn: () => groupsApi.getActive(),
     staleTime: 1000 * 60 * 5,
     gcTime: 1000 * 60 * 10,

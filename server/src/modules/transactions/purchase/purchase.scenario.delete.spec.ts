@@ -159,7 +159,7 @@ describe('Purchase deletion, purge and tray re-evaluation', () => {
       ['deletedEntryIds', [], { deletedEntryIds: [e.id] }],
       ['reevaluateTrays', [], { reevaluateTrays: true }],
     ] as const) {
-      const r = await api.save(s.paperId, entries as unknown[], t, {
+      const r = await api.save(s.paperId, [...entries], t, {
         ...admin,
         extra: { purgeAll: true, purgeScope: 'PAPER', ...extra },
       });

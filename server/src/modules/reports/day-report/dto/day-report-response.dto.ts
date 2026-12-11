@@ -7,12 +7,8 @@ import {
 export interface DayReportProduct {
   productId: number;
   productCode: string | null;
-  brandName: string;
-  productGroupName: string;
-  productTypeName: string | null;
-  packagingTypeName: string | null;
-  packagingSize: number;
-  packagingUnit: string;
+  productLabel: string;
+  orderUnitName: string;
 }
 
 export interface DayReportSalesRow {

@@ -1,69 +1,47 @@
-import { Edit, Settings2, Trash2 } from "lucide-react";
+import { Settings2 } from "lucide-react";
 
 import { Button } from "@/shared/components/ui/button";
-import { Badge } from "@/shared/components/ui/badge";
 
 import {
   MasterTable,
   MasterTableRow,
   MasterTableCell,
   MasterTableActions,
+  MasterStatusBadge,
 } from "../../shared/components";
 
 import type { TrayType } from "../types/trays.types";
-import { useDeleteTray } from "../mutations/useDeleteTray";
 
 interface TraysTableProps {
   trays: TrayType[];
   onEdit: (id: number) => void;
   onConfigure: (id: number) => void;
+  onDelete: (id: number) => void;
+  isDeleting?: boolean;
 }
 
 export function TraysTable({
   trays,
   onEdit,
   onConfigure,
+  onDelete,
+  isDeleting = false,
 }: TraysTableProps) {
-  const deleteTray = useDeleteTray();
-
-  const handleDelete = async (id: number) => {
-    if (!confirm("Are you sure you want to delete this tray type?")) {
-      return;
-    }
-
-    await deleteTray.mutateAsync(id);
-  };
-
   return (
     <MasterTable
       headers={[
-        {
-          label: "Brand",
-        },
-        {
-          label: "Color",
-        },
-        {
-          label: "Description",
-        },
-        {
-          label: "Status",
-          align: "center",
-        },
-        {
-          label: "Actions",
-          align: "center",
-          className: "w-[140px]",
-        },
+        { label: "Brand" },
+        { label: "Color" },
+        { label: "Description" },
+        { label: "Status", align: "center" },
       ]}
+      hasActions
       empty={trays.length === 0}
       emptyMessage="No tray types found"
     >
       {trays.map((tray) => (
         <MasterTableRow key={tray.id}>
-          <MasterTableCell>
-            {tray.master_brand.name}
-          </MasterTableCell>
+          <MasterTableCell>{tray.master_brand.name}</MasterTableCell>
 
           <MasterTableCell className="font-medium">
             {tray.color}
@@ -74,24 +52,15 @@ export function TraysTable({
           </MasterTableCell>
 
           <MasterTableCell align="center">
-            <Badge
-              variant={
-                tray.is_active
-                  ? "default"
-                  : "secondary"
-              }
-            >
-              {tray.is_active
-                ? "Active"
-                : "Inactive"}
-            </Badge>
+            <MasterStatusBadge active={tray.is_active} />
           </MasterTableCell>
 
-          <MasterTableActions>
+          {/* <MasterTableActions>
             <Button
               variant="ghost"
               size="icon-sm"
               title="Configure tray type"
+              aria-label={`Configure ${tray.color}`}
               onClick={() => onConfigure(tray.id)}
             >
               <Settings2 className="size-4" />
@@ -101,6 +70,7 @@ export function TraysTable({
               variant="ghost"
               size="icon-sm"
               title="Edit tray type"
+              aria-label={`Edit ${tray.color}`}
               onClick={() => onEdit(tray.id)}
             >
               <Edit className="size-4" />
@@ -110,10 +80,28 @@ export function TraysTable({
               variant="ghost"
               size="icon-sm"
               title="Delete tray type"
-              onClick={() => handleDelete(tray.id)}
-              disabled={deleteTray.isPending}
+              aria-label={`Delete ${tray.color}`}
+              onClick={() => onDelete(tray.id)}
+              disabled={isDeleting}
             >
               <Trash2 className="size-4" />
+            </Button>
+          </MasterTableActions> */}
+          <MasterTableActions
+            entity="tray"
+            name={tray.color}
+            onEdit={() => onEdit(tray.id)}
+            onDelete={() => onDelete(tray.id)}
+            isDeleting={isDeleting}
+          >
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              title="Configure tray type"
+              aria-label={`Configure ${tray.color}`}
+              onClick={() => onConfigure(tray.id)}
+            >
+              <Settings2 className="size-4" />
             </Button>
           </MasterTableActions>
         </MasterTableRow>

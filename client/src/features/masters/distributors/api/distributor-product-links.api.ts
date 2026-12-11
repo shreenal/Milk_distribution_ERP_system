@@ -7,20 +7,21 @@ import type {
 
 export const distributorProductLinksApi = {
   async getAll() {
-    const response = await http.get<DistributorProductLink[]>("/api/product-links");
+    const response =
+      await http.get<DistributorProductLink[]>("/api/product-links");
     return response.data;
   },
 
   async getActive() {
     const response = await http.get<DistributorProductLink[]>(
-      "/api/product-links/active"
+      "/api/product-links/active",
     );
     return response.data;
   },
 
   async getById(id: number) {
     const response = await http.get<DistributorProductLink>(
-      `/api/product-links/${id}`
+      `/api/product-links/${id}`,
     );
     return response.data;
   },
@@ -28,7 +29,7 @@ export const distributorProductLinksApi = {
   async create(data: CreateDistributorProductLinkRequest) {
     const response = await http.post<DistributorProductLink>(
       "/api/product-links",
-      data
+      data,
     );
     return response.data;
   },
@@ -36,7 +37,7 @@ export const distributorProductLinksApi = {
   async update(id: number, data: UpdateDistributorProductLinkRequest) {
     const response = await http.patch<DistributorProductLink>(
       `/api/product-links/${id}`,
-      data
+      data,
     );
     return response.data;
   },

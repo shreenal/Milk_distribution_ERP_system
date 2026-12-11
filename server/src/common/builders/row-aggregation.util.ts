@@ -4,6 +4,8 @@
  * group-summary.builder.ts and allocation-summary.builder.ts. Extracted here
  * so both builders share one implementation of the accumulation rule.
  */
+import { toDecimal } from '../utils/money.util.js';
+
 export function accumulateProductField(
   row: Record<string, unknown>,
   productId: number,
@@ -11,7 +13,8 @@ export function accumulateProductField(
 ): void {
   const field = `product_${productId}`;
   const currentValue = typeof row[field] === 'number' ? row[field] : 0;
-  row[field] = currentValue + quantity;
+  // L-2: exact decimal addition (0.1 + 0.2 is 0.3), no float drift.
+  row[field] = toDecimal(currentValue).plus(quantity).toNumber();
 }
 
 /**
@@ -32,7 +35,9 @@ export function sumNumericFields(
         continue;
       }
 
-      totals[key] = (totals[key] ?? 0) + Number(value ?? 0);
+      totals[key] = toDecimal(totals[key] ?? 0)
+        .plus(Number(value ?? 0))
+        .toNumber();
     }
   }
 

@@ -10,6 +10,7 @@ import {
   TransferSourceItem,
   TransferSummaryBuilder,
 } from '../../../types/distributor-transfer.types.js';
+import { toDecimal } from '../../../common/utils/money.util.js';
 
 @Injectable()
 export class DistributorTransferBuilder {
@@ -28,10 +29,9 @@ export class DistributorTransferBuilder {
 
       const product = item.master_product;
 
-      const supplierDistributorId = item.product_link.distributor_id;
-      const supplierDistributorName = item.product_link.distributor.name;
-      const ownerDistributor =
-        item.owner_distributor ?? item.master_client.owner_distributor;
+      const supplierDistributorId = item.supplier_distributor_id;
+      const supplierDistributorName = item.supplier_distributor.name;
+      const ownerDistributor = item.owner_distributor;
       const ownerDistributorId = ownerDistributor.id;
 
       if (supplierDistributorId === ownerDistributorId) {
@@ -70,6 +70,7 @@ export class DistributorTransferBuilder {
 
           rows: [],
           products: [],
+          productLabels: new Map<number, string>(),
         };
 
         summaries.set(transferKey, summary);
@@ -77,6 +78,9 @@ export class DistributorTransferBuilder {
 
       if (!summary.products.some((p) => p.id === product.id)) {
         summary.products.push(product);
+      }
+      if (!summary.productLabels.has(product.id)) {
+        summary.productLabels.set(product.id, item.product_label);
       }
 
       let row = summary.rows[0];
@@ -88,7 +92,7 @@ export class DistributorTransferBuilder {
 
       const field = `product_${product.id}`;
 
-      row[field] = Number(row[field] ?? 0) + qty;
+      row[field] = toDecimal(row[field]).plus(qty).toNumber();
     }
 
     return Array.from(summaries.values());
@@ -184,6 +188,7 @@ export class DistributorTransferBuilder {
             owner_distributor_id: summary.ownerDistributor.id,
             product_id: productId,
             transfer_qty: qty,
+            product_label: summary.productLabels.get(productId) ?? null,
           });
         }
       }

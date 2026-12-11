@@ -13,7 +13,7 @@ export function useClients() {
 
 export function useClientsActive() {
   return useQuery({
-    queryKey: ["clients-active"],
+    queryKey: ["clients", "active"],
     queryFn: () => clientsApi.getActive(),
     staleTime: 1000 * 60 * 5,
     gcTime: 1000 * 60 * 10,

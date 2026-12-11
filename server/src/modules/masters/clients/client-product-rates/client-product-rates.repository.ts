@@ -5,7 +5,7 @@ import { PrismaService } from '../../../../prisma/prisma.service.js';
 
 import { CreateClientProductRateDto } from './dto/create-client-product-rate.dto.js';
 import { UpdateClientProductRateDto } from './dto/update-client-product-rate.dto.js';
-
+import { PrismaOrTransaction } from '../../../../types/transaction.types.js';
 const clientProductRateInclude = {
   master_client: true,
   product_link: true,
@@ -36,15 +36,20 @@ export class ClientProductRatesRepository {
     });
   }
 
-  findById(id: number) {
-    return this.prisma.master_client_rate_product.findUnique({
+  findById(id: number, db: PrismaOrTransaction = this.prisma) {
+    return db.master_client_rate_product.findUnique({
       where: { id },
       include: clientProductRateInclude,
     });
   }
 
-  findDuplicate(clientId: number, productLinkId: number, effectiveFrom: Date) {
-    return this.prisma.master_client_rate_product.findUnique({
+  findDuplicate(
+    clientId: number,
+    productLinkId: number,
+    effectiveFrom: Date,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.master_client_rate_product.findUnique({
       where: {
         client_id_product_link_id_effective_from: {
           client_id: clientId,
@@ -55,8 +60,11 @@ export class ClientProductRatesRepository {
     });
   }
 
-  create(dto: CreateClientProductRateDto) {
-    return this.prisma.master_client_rate_product.create({
+  create(
+    dto: CreateClientProductRateDto,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.master_client_rate_product.create({
       data: {
         client_id: dto.client_id,
         product_link_id: dto.product_link_id,
@@ -78,19 +86,15 @@ export class ClientProductRatesRepository {
     });
   }
 
-  update(id: number, dto: UpdateClientProductRateDto) {
-    return this.prisma.master_client_rate_product.update({
+  update(
+    id: number,
+    dto: UpdateClientProductRateDto,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.master_client_rate_product.update({
       where: { id },
 
       data: {
-        ...(dto.client_id !== undefined && {
-          client_id: dto.client_id,
-        }),
-
-        ...(dto.product_link_id !== undefined && {
-          product_link_id: dto.product_link_id,
-        }),
-
         ...(dto.selling_rate !== undefined && {
           selling_rate: dto.selling_rate,
         }),
@@ -112,8 +116,8 @@ export class ClientProductRatesRepository {
     });
   }
 
-  delete(id: number) {
-    return this.prisma.master_client_rate_product.delete({
+  delete(id: number, db: PrismaOrTransaction = this.prisma) {
+    return db.master_client_rate_product.delete({
       where: { id },
     });
   }

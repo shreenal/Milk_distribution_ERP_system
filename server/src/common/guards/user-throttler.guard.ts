@@ -42,7 +42,12 @@ export class UserThrottlerGuard extends ThrottlerGuard {
       }
     }
 
-    const ip = req.ip;
+    // SEC-3: use the socket address, not req.ip. req.ip follows the
+    // X-Forwarded-For header when a proxy is trusted, and a client can set that
+    // header. Then each request would get a fresh rate-limit bucket and the
+    // login limit would not hold.
+    const socket = (req as { socket?: { remoteAddress?: unknown } }).socket;
+    const ip = socket?.remoteAddress;
     return Promise.resolve(typeof ip === 'string' ? ip : 'unknown');
   }
 }

@@ -3,7 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '../../../../generated/prisma/client.js';
 
 import { PrismaService } from '../../../../prisma/prisma.service.js';
-
+import { PrismaOrTransaction } from '../../../../types/transaction.types.js';
 import { CreateDistributorProductRatesDto } from './dto/create-distributor-product-rates.dto.js';
 
 import { UpdateDistributorProductRatesDto } from './dto/update-distributor-product-rates.dto.js';
@@ -37,15 +37,19 @@ export class DistributorProductRatesRepository {
     });
   }
 
-  findById(id: number) {
-    return this.prisma.distributor_product_rate.findUnique({
+  findById(id: number, db: PrismaOrTransaction = this.prisma) {
+    return db.distributor_product_rate.findUnique({
       where: { id },
       include: distributorProductRateInclude,
     });
   }
 
-  findDuplicate(productLinkId: number, effectiveFrom: Date) {
-    return this.prisma.distributor_product_rate.findUnique({
+  findDuplicate(
+    productLinkId: number,
+    effectiveFrom: Date,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.distributor_product_rate.findUnique({
       where: {
         product_link_id_effective_from: {
           product_link_id: productLinkId,
@@ -55,8 +59,11 @@ export class DistributorProductRatesRepository {
     });
   }
 
-  create(dto: CreateDistributorProductRatesDto) {
-    return this.prisma.distributor_product_rate.create({
+  create(
+    dto: CreateDistributorProductRatesDto,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.distributor_product_rate.create({
       data: {
         product_link_id: dto.product_link_id,
         purchase_rate: dto.purchase_rate,
@@ -78,14 +85,14 @@ export class DistributorProductRatesRepository {
     });
   }
 
-  update(id: number, dto: UpdateDistributorProductRatesDto) {
-    return this.prisma.distributor_product_rate.update({
+  update(
+    id: number,
+    dto: UpdateDistributorProductRatesDto,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.distributor_product_rate.update({
       where: { id },
       data: {
-        ...(dto.product_link_id !== undefined && {
-          product_link_id: dto.product_link_id,
-        }),
-
         ...(dto.purchase_rate !== undefined && {
           purchase_rate: dto.purchase_rate,
         }),
@@ -109,8 +116,8 @@ export class DistributorProductRatesRepository {
     });
   }
 
-  delete(id: number) {
-    return this.prisma.distributor_product_rate.delete({
+  delete(id: number, db: PrismaOrTransaction = this.prisma) {
+    return db.distributor_product_rate.delete({
       where: { id },
     });
   }

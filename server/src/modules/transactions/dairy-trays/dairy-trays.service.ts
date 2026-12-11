@@ -237,12 +237,14 @@ export class DairyTraysService {
         // DT-10.2: on a reopened paper a changed closing balance must reach
         // later papers. Refuse the save if a later paper could no longer
         // cover its own returns, otherwise queue the forward cascade.
-        if (paper.status === OrderPaperStatus.REOPENED) {
-          await this.dairyTraysPropagationService.assertNoForwardReturnConflicts(
-            paper.id,
-            tx,
-          );
+        // Checked in every editable status, not only REOPENED: see the same
+        // note in ClientTraysService.saveTrayEntriesService.
+        await this.dairyTraysPropagationService.assertNoForwardReturnConflicts(
+          paper.id,
+          tx,
+        );
 
+        if (paper.status === OrderPaperStatus.REOPENED) {
           await this.propagationOutboxRepository.enqueue(
             PROPAGATION_OUTBOX_TYPES.DAIRY_TRAYS_FORWARD,
             paper.id,

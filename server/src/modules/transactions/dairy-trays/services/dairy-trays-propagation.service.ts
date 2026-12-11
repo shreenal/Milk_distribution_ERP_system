@@ -7,10 +7,7 @@ import {
 import { DairyTraysRepository } from '../dairy-trays.repository.js';
 import { DairyTraysLedgerService } from './dairy-trays-ledger.service.js';
 import { WorkflowStateService } from '../../workflow/workflow-state.service.js';
-import {
-  OrderPaperStatus,
-  Prisma,
-} from '../../../../generated/prisma/client.js';
+import { Prisma } from '../../../../generated/prisma/client.js';
 import { DAIRY_TRAYS_ERROR_MESSAGES as MSG } from '../dairy-trays.constants.js';
 import { buildDairyTrayKey } from '../dairy-trays.util.js';
 
@@ -46,9 +43,9 @@ export class DairyTraysPropagationService {
 
     await this.recalculatePaper(paper, tx);
 
-    if (paper.status === OrderPaperStatus.REOPENED) {
-      await this.assertNoForwardReturnConflicts(paper.id, tx);
-    }
+    // DT-10.2: in every editable status, so a purchase change that would
+    // strand a later paper's returns is refused now, not at finalize.
+    await this.assertNoForwardReturnConflicts(paper.id, tx);
   }
 
   /**
@@ -204,34 +201,23 @@ export class DairyTraysPropagationService {
       throw new NotFoundException(`Order paper ${startPaperId} not found`);
     }
 
-    let next = await this.dairyTraysRepository.getNextPaper(
-      startPaper.id,
+    const later = await this.dairyTraysRepository.getLaterPapersWithLedger(
       startPaper.sale_date,
       tx,
     );
 
-    if (!next) {
+    if (later.length === 0) {
       return;
     }
 
     // Balances carried into the first later paper. Updated as the walk goes.
     const carried = await this.dairyTraysRepository.getOpeningBalances(
-      next.sale_date,
+      later[0].sale_date,
       tx,
     );
 
-    while (next) {
-      const header =
-        await this.dairyTraysRepository.findDairyTrayPaperByOrderPaperId(
-          next.id,
-          tx,
-        );
-      const stored = header
-        ? await this.dairyTraysRepository.getCurrentTrayTransactions(
-            header.id,
-            tx,
-          )
-        : [];
+    for (const next of later) {
+      const stored = next.dairy_tray_paper?.dairy_tray_transactions ?? [];
 
       const { takenByKey, returnedByKey } = this.mapStoredRows(stored);
 
@@ -258,12 +244,6 @@ export class DairyTraysPropagationService {
           carried.delete(key);
         }
       }
-
-      next = await this.dairyTraysRepository.getNextPaper(
-        next.id,
-        next.sale_date,
-        tx,
-      );
     }
   }
 

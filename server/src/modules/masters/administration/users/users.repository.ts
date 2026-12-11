@@ -112,4 +112,25 @@ export class UsersRepository {
       select: userSelect,
     });
   }
+
+  // M-5: active administrators other than `excludeUserId`.
+  countActiveAdmins(excludeUserId: number) {
+    return this.prisma.users.count({
+      where: {
+        id: { not: excludeUserId },
+        is_active: true,
+        role: { name: 'ADMIN' },
+      },
+    });
+  }
+
+  // HI-5: a user who signed, audited or voided anything must stay (deactivate instead).
+  async hasHistory(id: number) {
+    const counts = await Promise.all([
+      this.prisma.paper_audit_log.count({ where: { user_id: id } }),
+      this.prisma.purchase_paper.count({ where: { signed_off_by: id } }),
+      this.prisma.paper_void_log.count({ where: { user_id: id } }),
+    ]);
+    return counts.some((n) => n > 0);
+  }
 }

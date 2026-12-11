@@ -39,6 +39,8 @@ import { TRANSACTION_CONFIG } from '../../../common/transactions/transaction.con
 import { runSerializableTransaction } from '../../../common/transactions/transaction-runner.js';
 import { buildPurchaseKey } from '../../../common/utils/allocation-key.util.js';
 import { assertPurchaseToken, rateKey } from './purchase.util.js';
+import { describeProduct } from '../vehicle-allocation/vehicle-allocation.util.js';
+import { recordChange } from '../../../common/audit/change-audit.js';
 
 export type PurchaseActor = { id: number; role: string };
 
@@ -206,6 +208,7 @@ export class PurchaseService {
             ...base,
             purchaseRate: Number(rate.purchase_rate),
             pricingQuantity: Number(pricingQuantity),
+            gstPercentage: Number(a.master_product.gst_percentage ?? 0),
             rateStatus: 'OK',
           };
         });
@@ -257,9 +260,9 @@ export class PurchaseService {
 
         return {
           workflow,
-          // PD-31 / PD-32: amounts are tax-exclusive; GST is never applied to purchases.
-          taxExclusive: true,
-          gstApplied: false,
+          // PD-82: amounts include GST (basic rate + the GST % frozen on the entry).
+          taxExclusive: false,
+          gstApplied: true,
           hasPurchaseEntries: purchaseEntries.length > 0,
           hasStaleRows,
           hasCriticalShortfall,
@@ -505,19 +508,19 @@ export class PurchaseService {
           const { entry, allocation, existing } = a;
 
           if (existing) {
-            const amount = this.purchaseBillingService.calculate(
+            const billing = this.purchaseBillingService.calculate(
               entry.purchasedQty,
               Number(existing.purchase_rate),
+              Number(existing.purchase_gst_percentage),
               Number(existing.pricing_quantity),
-            ).purchaseAmount;
+            );
+            const amount = billing.purchaseAmount;
 
-            // PD-33: tray type stays frozen; an empty one is resolved once and kept.
+            // PD-33 (amended): the tray type stays frozen, an empty one included.
+            // Only the admin re-evaluation (PD-34) looks at today's rules.
             const trayTypeId = trayOverrides.has(existing.id)
               ? trayOverrides.get(existing.id)!
-              : this.trayCalculationService.resolveFrozenTrayTypeId(
-                  existing,
-                  trayRules,
-                );
+              : this.trayCalculationService.resolveFrozenTrayTypeId(existing);
 
             const changed =
               Number(existing.purchased_qty) !== entry.purchasedQty ||
@@ -532,6 +535,8 @@ export class PurchaseService {
                 id: existing.id,
                 data: {
                   purchased_qty: entry.purchasedQty,
+                  purchase_taxable_amount: billing.taxableAmount,
+                  purchase_gst_amount: billing.gstAmount,
                   purchase_amount: amount,
                   source_allocation_id: allocation.id,
                   source_allocated_qty: allocation.allocated_qty,
@@ -585,6 +590,16 @@ export class PurchaseService {
           }
 
           const pricingQuantity = Number(orderUnit.pricing_quantity);
+          // PD-83: the product's GST % is frozen on the entry with the rate.
+          const gstPercentage = Number(
+            allocation.master_product.gst_percentage ?? 0,
+          );
+          const billing = this.purchaseBillingService.calculate(
+            entry.purchasedQty,
+            Number(rate.purchase_rate),
+            gstPercentage,
+            pricingQuantity,
+          );
           inserts.push({
             delivery_session: entry.deliverySession,
             distributor_id: entry.distributorId,
@@ -592,13 +607,14 @@ export class PurchaseService {
             vehicle_id: entry.vehicleId,
             product_id: entry.productId,
             product_link_id: ctx.productLinkId,
+            // OD-10.4: frozen at creation, never updated afterwards.
+            product_label: describeProduct(allocation.master_product),
             purchased_qty: entry.purchasedQty,
             purchase_rate: Number(rate.purchase_rate),
-            purchase_amount: this.purchaseBillingService.calculate(
-              entry.purchasedQty,
-              Number(rate.purchase_rate),
-              pricingQuantity,
-            ).purchaseAmount,
+            purchase_gst_percentage: gstPercentage,
+            purchase_taxable_amount: billing.taxableAmount,
+            purchase_gst_amount: billing.gstAmount,
+            purchase_amount: billing.purchaseAmount,
             gatepass_date: ctx.effectiveDate,
             source_allocation_id: allocation.id,
             source_allocated_qty: allocation.allocated_qty,
@@ -718,7 +734,39 @@ export class PurchaseService {
           { paperId, tx },
         );
 
+        // PD-35 (amended): the admin override is also on record in the paper audit log.
+        if (dto.reevaluateTrays && trayLogs.length > 0) {
+          await this.purchaseRepository.createTrayReevaluationAudit(
+            {
+              paperId,
+              userId: actor.id,
+              status: paper.status,
+              reason: dto.reason ?? 'Tray re-evaluation',
+              details: { changes: trayLogs as Prisma.InputJsonValue[] },
+            },
+            tx,
+          );
+        }
         if (deleteIds.size > 0) {
+          const oldValues = [...deleteIds].map((id) => {
+            const e = existingById.get(id)!;
+            return {
+              entryId: id,
+              key: buildPurchaseKey(e),
+              purchasedQty: Number(e.purchased_qty),
+              purchaseAmount: Number(e.purchase_amount),
+            };
+          });
+          // H-3: durable record, same transaction as the delete.
+          await recordChange(tx, {
+            entity: 'purchase_entry',
+            paperId,
+            action: dto.purgeAll
+              ? 'PURCHASE_PURGE_ALL'
+              : 'PURCHASE_DELETE_ENTRIES',
+            userId: actor.id,
+            details: { reason: dto.reason ?? null, oldValues },
+          });
           logs.push({
             level: 'log',
             payload: {
@@ -728,15 +776,7 @@ export class PurchaseService {
               paperId,
               userId: actor.id,
               reason: dto.reason ?? null,
-              oldValues: [...deleteIds].map((id) => {
-                const e = existingById.get(id)!;
-                return {
-                  entryId: id,
-                  key: buildPurchaseKey(e),
-                  purchasedQty: Number(e.purchased_qty),
-                  purchaseAmount: Number(e.purchase_amount),
-                };
-              }),
+              oldValues,
             },
           });
         }

@@ -1,19 +1,12 @@
-import { ReactNode } from "react";
+import type { ReactNode } from "react";
+
+import { TableRow } from "@/shared/components/ui/table";
 
 interface MasterTableRowProps {
   children: ReactNode;
   className?: string;
 }
 
-export function MasterTableRow({
-  children,
-  className,
-}: MasterTableRowProps) {
-  return (
-    <tr
-      className={`border-b last:border-b-0 hover:bg-muted/50 ${className ?? ""}`}
-    >
-      {children}
-    </tr>
-  );
+export function MasterTableRow({ children, className }: MasterTableRowProps) {
+  return <TableRow className={className}>{children}</TableRow>;
 }

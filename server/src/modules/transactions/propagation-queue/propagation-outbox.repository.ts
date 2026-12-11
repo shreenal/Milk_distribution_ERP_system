@@ -161,28 +161,131 @@ export class PropagationOutboxRepository {
     return { status, pending, processing, failed, done, dismissed, failures };
   }
 
-  /** FAILED rows plus rows stuck PENDING/PROCESSING, across all papers. */
-  async listProblems(stuckAfterMs: number) {
-    const cutoff = new Date(Date.now() - stuckAfterMs);
+  // PA-5.8: the same summary as summarizeForPaper, without failures[], for a
+  // whole page of papers in one query. Every requested id is present.
+  async summarizeForPapers(paperIds: number[]) {
+    const result: Record<
+      number,
+      {
+        status: 'COMPLETE' | 'IN_PROGRESS' | 'FAILED';
+        pending: number;
+        processing: number;
+        failed: number;
+        done: number;
+        dismissed: number;
+      }
+    > = {};
+    for (const id of paperIds) {
+      result[id] = {
+        status: 'COMPLETE',
+        pending: 0,
+        processing: 0,
+        failed: 0,
+        done: 0,
+        dismissed: 0,
+      };
+    }
 
+    const rows = await this.prisma.propagation_outbox.groupBy({
+      by: ['paper_id', 'status'],
+      where: { paper_id: { in: paperIds } },
+      _count: { _all: true },
+    });
+
+    for (const row of rows) {
+      const entry = result[row.paper_id];
+      const n = row._count._all;
+      if (row.status === PROPAGATION_OUTBOX_STATUS.PENDING) entry.pending = n;
+      else if (row.status === PROPAGATION_OUTBOX_STATUS.PROCESSING)
+        entry.processing = n;
+      else if (row.status === PROPAGATION_OUTBOX_STATUS.FAILED)
+        entry.failed = n;
+      else if (row.status === PROPAGATION_OUTBOX_STATUS.DONE) entry.done = n;
+      else if (row.status === PROPAGATION_OUTBOX_STATUS.DISMISSED)
+        entry.dismissed = n;
+    }
+
+    for (const entry of Object.values(result)) {
+      entry.status =
+        entry.failed > 0
+          ? 'FAILED'
+          : entry.pending + entry.processing > 0
+            ? 'IN_PROGRESS'
+            : 'COMPLETE';
+    }
+
+    return result;
+  }
+
+  // PA-10.3: the one definition of a "problem" row. The list and the per-row
+  // actions (PA-10.11) share it so they cannot drift apart.
+  private problemFilter(
+    stuckAfterMs: number,
+  ): Prisma.propagation_outboxWhereInput {
+    const cutoff = new Date(Date.now() - stuckAfterMs);
+    return {
+      OR: [
+        { status: PROPAGATION_OUTBOX_STATUS.FAILED },
+        {
+          status: {
+            in: [
+              PROPAGATION_OUTBOX_STATUS.PENDING,
+              PROPAGATION_OUTBOX_STATUS.PROCESSING,
+            ],
+          },
+          updated_at: { lt: cutoff },
+        },
+      ],
+    };
+  }
+  /** FAILED rows plus rows stuck PENDING/PROCESSING, across all papers. Paged (PA-10.12). */
+  async listProblems(
+    stuckAfterMs: number,
+    page: { limit: number; afterId?: number },
+  ) {
     return this.prisma.propagation_outbox.findMany({
       where: {
-        OR: [
-          { status: PROPAGATION_OUTBOX_STATUS.FAILED },
-          {
-            status: {
-              in: [
-                PROPAGATION_OUTBOX_STATUS.PENDING,
-                PROPAGATION_OUTBOX_STATUS.PROCESSING,
-              ],
-            },
-            updated_at: { lt: cutoff },
-          },
+        AND: [
+          this.problemFilter(stuckAfterMs),
+          page.afterId ? { id: { gt: page.afterId } } : {},
         ],
       },
       orderBy: { id: 'asc' },
-      take: 200,
+      take: page.limit,
     });
+  }
+
+  async findRow(id: number, db: PrismaOrTransaction = this.prisma) {
+    return db.propagation_outbox.findUnique({ where: { id } });
+  }
+
+  // PA-10.11: 1 if the row was a problem row and was requeued, else 0.
+  async requeueProblemRow(
+    id: number,
+    stuckAfterMs: number,
+    db: PrismaOrTransaction = this.prisma,
+  ): Promise<number> {
+    const result = await db.propagation_outbox.updateMany({
+      where: { id, ...this.problemFilter(stuckAfterMs) },
+      data: {
+        status: PROPAGATION_OUTBOX_STATUS.PENDING,
+        attempts: 0,
+        last_error: null,
+      },
+    });
+    return result.count;
+  }
+
+  async dismissProblemRow(
+    id: number,
+    stuckAfterMs: number,
+    db: PrismaOrTransaction = this.prisma,
+  ): Promise<number> {
+    const result = await db.propagation_outbox.updateMany({
+      where: { id, ...this.problemFilter(stuckAfterMs) },
+      data: { status: PROPAGATION_OUTBOX_STATUS.DISMISSED },
+    });
+    return result.count;
   }
 
   // PA-10.4: the row starts over, so the error of the failed run is cleared.

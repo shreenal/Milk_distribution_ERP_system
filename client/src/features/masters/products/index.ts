@@ -5,4 +5,4 @@ export * from "./queries/useProducts";
 export * from "./mutations/useCreateProduct";
 export * from "./mutations/useUpdateProduct";
 export * from "./mutations/useDeleteProduct";
-export * from "./helpers/configuration.helper"
+export * from "./helpers/configuration.helper";

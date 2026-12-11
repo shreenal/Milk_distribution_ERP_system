@@ -32,6 +32,7 @@ import { staleDataConflict } from '../../../common/transactions/errors/stale-dat
 import { optimisticConcurrency } from '../../../common/transactions/optimistic-concurrency.service.js';
 import { runReadSnapshot } from '../../../common/transactions/read-snapshot.js';
 import { diffByKey } from '../../../common/transactions/change-planning/diff-by-key.js';
+import { recordChange } from '../../../common/audit/change-audit.js';
 
 const ADMIN_ROLE = 'ADMIN';
 
@@ -47,6 +48,7 @@ type SavePhaseParams = {
   rows: PhaseRow[];
   expectedUpdatedAt: string | null;
   role: string;
+  actorId: number;
   canEdit: (status: OrderPaperStatus) => boolean;
   notAllowedMessage: (status: OrderPaperStatus) => string;
   successMessage: string;
@@ -108,6 +110,7 @@ export class CollectionsService {
     category: SupplyCategory,
     dto: SaveNightCollectionsDto,
     role: string,
+    actorId: number,
   ) {
     return this.savePhase({
       sheetId,
@@ -119,6 +122,7 @@ export class CollectionsService {
       })),
       expectedUpdatedAt: dto.expectedUpdatedAt,
       role,
+      actorId,
       canEdit: (s) => this.workflowState.canEditNightCollections(s),
       notAllowedMessage: () => COLLECTION_ERROR_MESSAGES.NIGHT_EDIT_NOT_ALLOWED,
       successMessage: COLLECTION_SUCCESS_MESSAGES.NIGHT_SAVED,
@@ -130,6 +134,7 @@ export class CollectionsService {
     category: SupplyCategory,
     dto: SaveMorningCollectionsDto,
     role: string,
+    actorId: number,
   ) {
     return this.savePhase({
       sheetId,
@@ -144,6 +149,7 @@ export class CollectionsService {
       })),
       expectedUpdatedAt: dto.expectedUpdatedAt,
       role,
+      actorId,
       canEdit: (s) => this.workflowState.canEditMorningCollections(s),
       notAllowedMessage: (s) =>
         COLLECTION_ERROR_MESSAGES.MORNING_EDIT_NOT_ALLOWED(s),
@@ -156,6 +162,7 @@ export class CollectionsService {
     category: SupplyCategory,
     dto: SaveAdminCollectionsDto,
     role: string,
+    actorId: number,
   ) {
     return this.savePhase({
       sheetId,
@@ -170,6 +177,7 @@ export class CollectionsService {
       })),
       expectedUpdatedAt: dto.expectedUpdatedAt,
       role,
+      actorId,
       canEdit: (s) => this.workflowState.canAdminEditCollections(s),
       notAllowedMessage: () => COLLECTION_ERROR_MESSAGES.ADMIN_EDIT_NOT_ALLOWED,
       successMessage: COLLECTION_SUCCESS_MESSAGES.ADMIN_SAVED,
@@ -296,6 +304,28 @@ export class CollectionsService {
               changedRows,
               tx,
             );
+            // H-3: who changed which amounts, with the values before.
+            await recordChange(tx, {
+              entity: 'order_sheet',
+              entityId: p.sheetId,
+              paperId: sheet.order_paper_id,
+              action: 'COLLECTIONS_SAVED',
+              userId: p.actorId,
+              details: {
+                category: p.category,
+                columns: p.columns,
+                rows: changedRows,
+                before: changedRows.map((r) => {
+                  const e = storedByClient.get(r.clientId);
+                  return {
+                    clientId: r.clientId,
+                    values: Object.fromEntries(
+                      p.columns.map((c) => [c, Number(e?.[c] ?? 0)]),
+                    ),
+                  };
+                }),
+              },
+            });
           },
         };
       },

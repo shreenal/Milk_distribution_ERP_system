@@ -7,20 +7,22 @@ import type {
 
 export const ClientProductRatesApi = {
   async getAll() {
-    const response = await http.get<ClientProductRate[]>("/api/client-product-rates");
+    const response = await http.get<ClientProductRate[]>(
+      "/api/client-product-rates",
+    );
     return response.data;
   },
 
   async getActive() {
     const response = await http.get<ClientProductRate[]>(
-      "/api/client-product-rates/active"
+      "/api/client-product-rates/active",
     );
     return response.data;
   },
 
   async getById(id: number) {
     const response = await http.get<ClientProductRate>(
-      `/api/client-product-rates/${id}`
+      `/api/client-product-rates/${id}`,
     );
     return response.data;
   },
@@ -28,7 +30,7 @@ export const ClientProductRatesApi = {
   async create(data: CreateClientProductRateRequest) {
     const response = await http.post<ClientProductRate>(
       "/api/client-product-rates",
-      data
+      data,
     );
     return response.data;
   },
@@ -36,7 +38,7 @@ export const ClientProductRatesApi = {
   async update(id: number, data: UpdateClientProductRateRequest) {
     const response = await http.patch<ClientProductRate>(
       `/api/client-product-rates/${id}`,
-      data
+      data,
     );
     return response.data;
   },

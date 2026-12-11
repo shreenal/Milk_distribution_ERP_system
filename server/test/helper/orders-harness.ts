@@ -117,7 +117,6 @@ export type ProductOpts = {
   showByDefault?: boolean;
   active?: boolean;
   gst?: number;
-  inclusive?: boolean;
   units?: number;
   pricingQty?: number;
   pricingUnit?: PricingUnit;
@@ -338,7 +337,6 @@ export async function createWorld() {
         packaging_size: size,
         packaging_unit: 'L',
         gst_percentage: o.gst ?? 0,
-        is_gst_inclusive: o.inclusive ?? false,
         show_by_default: o.showByDefault ?? false,
         display_order: o.displayOrder ?? null,
         is_active: o.active ?? true,
@@ -447,6 +445,7 @@ export async function createWorld() {
       data: {
         order_paper_id: paper.id,
         group_id: group.id,
+        group_name: group.name,
         delivery_session: DeliverySession.NIGHT,
       },
     });
@@ -634,6 +633,10 @@ export async function createOrdersTestContext(
   const mw = new RequestIdMiddleware();
   app.use((req: never, res: never, next: never) => mw.use(req, res, next));
   await app.init();
+  // Bind once here. supertest binds a non-listening server on first use, but on this runtime that
+  // bind has not completed when it reads the address, so the first request of every file failed with
+  // "Cannot read properties of null (reading 'port')". Listening up front gives supertest a real port.
+  await app.listen(0);
 
   const server = app.getHttpServer();
   const jwt = app.get(JwtService);
@@ -655,7 +658,7 @@ export async function createOrdersTestContext(
   };
 
   const call = (
-    method: 'get' | 'post' | 'delete',
+    method: 'get' | 'post' | 'put' | 'delete',
     path: string,
     token?: string | null,
     body?: unknown,

@@ -13,7 +13,7 @@ export function useTrays() {
 
 export function useTraysActive() {
   return useQuery({
-    queryKey: ["trays-active"],
+    queryKey: ["trays", "active"],
     queryFn: () => traysApi.getActive(),
     staleTime: 1000 * 60 * 5,
     gcTime: 1000 * 60 * 10,
