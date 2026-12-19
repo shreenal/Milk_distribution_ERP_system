@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import type { CellValueChangedEvent } from "ag-grid-community";
 
 import { usePaperContext } from "@/features/paper/context";
@@ -120,7 +120,15 @@ function applyEditedQuantities(
   });
 }
 
+// The editor is mounted under the sheet id, so unaired edits can never reach
+// another sheet: React throws the local state away in the same commit.
 export default function OrdersPage() {
+  const { selectedSheetId } = usePaperContext();
+
+  return <OrdersSheet key={selectedSheetId ?? "none"} />;
+}
+
+function OrdersSheet() {
   const { selectedSheetId } = usePaperContext();
   const isAdmin = useAuthStore((state) => state.user?.role === "ADMIN");
   const [editedQuantities, setEditedQuantities] = useState<
@@ -140,9 +148,31 @@ export default function OrdersPage() {
     onStale: () => setEditedQuantities({}),
   });
 
-  useEffect(() => {
-    setEditedQuantities({});
-  }, [selectedSheetId]);
+  // Memoised so AG Grid receives the same array until an edit or a refetch
+  // changes it, instead of a fresh row on every render (every keystroke).
+  const milkRows = useMemo(
+    () =>
+      data
+        ? applyEditedQuantities(
+            data.milkGrid.rows,
+            data.milkGrid.columns,
+            editedQuantities,
+          )
+        : [],
+    [data, editedQuantities],
+  );
+
+  const nonMilkRows = useMemo(
+    () =>
+      data
+        ? applyEditedQuantities(
+            data.nonMilkGrid.rows,
+            data.nonMilkGrid.columns,
+            editedQuantities,
+          )
+        : [],
+    [data, editedQuantities],
+  );
 
   if (selectedSheetId === null) {
     return (
@@ -242,38 +272,17 @@ export default function OrdersPage() {
 
     const quantityKey = getQuantityKey(row.clientId, productId);
 
-    // OD-5.1: a blank cell means "no entry", never 0. Drop the edit so the
-    // cell shows its saved value again; type 0 to cancel a line.
-    if (
+    // B8: a blank or null cell is an explicit 0, the same as typing 0.
+    const isBlank =
       event.newValue === null ||
       event.newValue === undefined ||
-      event.newValue === ""
-    ) {
-      setEditedQuantities((current) => {
-        const next = { ...current };
-        delete next[quantityKey];
-        return next;
-      });
-      return;
-    }
+      event.newValue === "";
 
     setEditedQuantities((current) => ({
       ...current,
-      [quantityKey]: Number(event.newValue),
+      [quantityKey]: isBlank ? 0 : Number(event.newValue),
     }));
   }
-
-  const milkRows = applyEditedQuantities(
-    ordersData.milkGrid.rows,
-    ordersData.milkGrid.columns,
-    editedQuantities,
-  );
-
-  const nonMilkRows = applyEditedQuantities(
-    ordersData.nonMilkGrid.rows,
-    ordersData.nonMilkGrid.columns,
-    editedQuantities,
-  );
 
   function handleSave() {
     if (!editable || (!isNightEntry && !isMorningEntry)) {

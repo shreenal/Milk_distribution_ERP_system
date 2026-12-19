@@ -239,7 +239,7 @@ describe('Orders night save', () => {
       ).toBe(2);
     });
 
-    it('S-43 all entries blank / null / "" → 200, token unchanged, no writes, no tray recalculation', async () => {
+    it('S-43 an omitted, null or "" entry alone → 200, token unchanged, no writes; duplicate blank rows for one pair → 400 (B8)', async () => {
       const {
         sheet,
         products: [p],
@@ -250,17 +250,41 @@ describe('Orders night save', () => {
         n(c, p, null),
         n(c, p, ''),
       ];
-      const r1 = await ctx.api.night(sheet.sheetId, blanks, null);
-      expect(r1.status, body(r1)).toBe(200);
-      expect(r1.body.itemsUpdatedAt).toBeNull();
-      expect(await ctx.lines(sheet.sheetId)).toHaveLength(0);
-      expect(await ctx.trayRows(sheet.sheetId)).toHaveLength(0);
+      for (const blank of blanks) {
+        const r = await ctx.api.night(sheet.sheetId, [blank], null);
+        expect(r.status, body(r)).toBe(200);
+        expect(r.body.itemsUpdatedAt).toBeNull();
+        expect(await ctx.lines(sheet.sheetId)).toHaveLength(0);
+        expect(await ctx.trayRows(sheet.sheetId)).toHaveLength(0);
+      }
+      const dup = await ctx.api.night(sheet.sheetId, blanks, null);
+      expect(dup.status, body(dup)).toBe(400);
+      expect(JSON.stringify(dup.body.message)).toContain('Duplicate entries');
 
       const t1 = await ctx.seedNight(sheet, [n(c, p, 2)]);
-      const r2 = await ctx.api.night(sheet.sheetId, blanks, t1);
-      expect(r2.status).toBe(200);
-      expect(r2.body.itemsUpdatedAt).toBe(t1);
+      // Omitted for an existing line is "unchanged" (true no-op).
+      const omitted = await ctx.api.night(
+        sheet.sheetId,
+        [{ clientId: c.id, productId: p.id }],
+        t1,
+      );
+      expect(omitted.status, body(omitted)).toBe(200);
+      expect(omitted.body.itemsUpdatedAt).toBe(t1);
       expect(await ctx.tokenOf(sheet.sheetId)).toBe(t1);
+      expect(
+        num((await ctx.line(sheet.sheetId, c.id, p.id))!.ordered_qty),
+      ).toBe(2);
+
+      // null is an explicit 0, which cancels an existing line and advances the token.
+      const cancelled = await ctx.api.night(sheet.sheetId, [n(c, p, null)], t1);
+      expect(cancelled.status, body(cancelled)).toBe(200);
+      expect(cancelled.body.itemsUpdatedAt).not.toBe(t1);
+      expect(await ctx.tokenOf(sheet.sheetId)).toBe(
+        cancelled.body.itemsUpdatedAt,
+      );
+      expect(
+        num((await ctx.line(sheet.sheetId, c.id, p.id))!.ordered_qty),
+      ).toBe(0);
     });
 
     it('S-44 explicit 0 for a pair with no line → 200, token unchanged, nothing created', async () => {

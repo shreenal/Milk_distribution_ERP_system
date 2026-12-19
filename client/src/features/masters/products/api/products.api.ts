@@ -5,12 +5,16 @@ import type {
   CreateProductRequest,
   UpdateProductRequest,
   ProductsListResponse,
+  ProductsPagedResponse,
+  ProductsQuery,
   ProductConfiguration,
 } from "../types/products.types";
 
 export const productsApi = {
-  async getAll() {
-    const response = await http.get<ProductsListResponse>("/api/products");
+  async getAll(query: ProductsQuery = {}) {
+    const response = await http.get<ProductsPagedResponse>("/api/products", {
+      params: query,
+    });
     return response.data;
   },
 

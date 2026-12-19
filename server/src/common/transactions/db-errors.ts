@@ -50,6 +50,7 @@ export function isSerializationFailure(e: unknown): boolean {
   const x = asDbError(e);
   return (
     x?.code === 'P2034' ||
+    x?.code === '40001' ||
     x?.meta?.code === '40001' ||
     x?.meta?.driverAdapterError?.cause?.originalCode === '40001' ||
     x?.cause?.originalCode === '40001'

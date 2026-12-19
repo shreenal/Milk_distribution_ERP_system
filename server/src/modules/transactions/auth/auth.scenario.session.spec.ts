@@ -6,7 +6,7 @@
  * the implementation (auth.controller.ts, auth.service.ts, auth-cookie.service.ts,
  * refresh-token.repository.ts, jwt.strategy.ts).
  */
-import { ValidationPipe } from '@nestjs/common';
+import { StrictParamValidationPipe } from '../../../common/pipes/strict-param-validation.pipe.js';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
@@ -23,7 +23,7 @@ import {
   REFRESH_COOKIE_NAME,
 } from './auth-cookie.service.js';
 
-process.env.SECRET ??= 'auth-test-secret';
+process.env.SECRET ??= 'auth-test-secret-0123456789abcdef';
 process.env.CORS_ORIGINS ??= 'http://localhost:5173';
 
 const HASH = bcrypt.hashSync('secret', 4);
@@ -92,7 +92,7 @@ beforeAll(async () => {
   app.useBodyParser('json', { limit: '1mb' });
   app.setGlobalPrefix('api');
   app.useGlobalPipes(
-    new ValidationPipe({
+    new StrictParamValidationPipe({
       whitelist: true,
       forbidNonWhitelisted: true,
       transform: true,
@@ -450,7 +450,7 @@ describe('AuthCookieService', () => {
     expect((r2.calls[0].options as { secure: boolean }).secure).toBe(true);
   });
 
-  it('defaults to Secure only in production', () => {
+  it('defaults to Secure in every environment (C1)', () => {
     const prev = process.env.NODE_ENV;
     const svc = new AuthCookieService(new ConfigService({}));
     const r = res();
@@ -460,7 +460,7 @@ describe('AuthCookieService', () => {
       expect((r.calls[0].options as { secure: boolean }).secure).toBe(true);
       process.env.NODE_ENV = 'test';
       svc.set(r as never, 't');
-      expect((r.calls[1].options as { secure: boolean }).secure).toBe(false);
+      expect((r.calls[1].options as { secure: boolean }).secure).toBe(true);
     } finally {
       process.env.NODE_ENV = prev;
     }

@@ -14,6 +14,7 @@ import { UpdateClientDto } from './dto/update-client.dto.js';
 import { ClientsRepository } from './clients.repository.js';
 import { runSerializableTransaction } from '../../../../common/transactions/transaction-runner.js';
 import { PrismaService } from '../../../../prisma/prisma.service.js';
+import { recordChange } from '../../../../common/audit/change-audit.js';
 
 @Injectable()
 export class ClientsService {
@@ -66,7 +67,11 @@ export class ClientsService {
     );
   }
 
-  async update(id: number, dto: UpdateClientDto) {
+  async update(
+    id: number,
+    dto: UpdateClientDto,
+    actorId: number | null = null,
+  ) {
     await this.findById(id);
 
     if (dto.delivery_group_id !== undefined) {
@@ -89,16 +94,36 @@ export class ClientsService {
       }
     }
 
-    if (dto.delivery_group_id === undefined) {
-      return this.clientsRepository.update(id, dto);
-    }
-
+    // D2 / F-09: the update and every sensitive-change audit row commit in
+    // the same serializable transaction.
     return runSerializableTransaction(this.prisma, async (tx) => {
-      // Decide "is the group moving" on the row as it is now, inside the transaction.
       const current = await this.clientsRepository.findById(id, tx);
       if (!current) throw new NotFoundException('Client not found');
-      if (dto.delivery_group_id === current.delivery_group_id) {
-        return this.clientsRepository.update(id, dto, tx);
+
+      const groupChanging =
+        dto.delivery_group_id !== undefined &&
+        dto.delivery_group_id !== current.delivery_group_id;
+
+      if (!groupChanging) {
+        const updated = await this.clientsRepository.update(id, dto, tx);
+        if (
+          dto.owner_distributor_id !== undefined &&
+          dto.owner_distributor_id !== current.owner_distributor_id
+        ) {
+          await recordChange(tx, {
+            entity: 'master_client',
+            entityId: id,
+            action: 'CLIENT_OWNER_CHANGED',
+            userId: actorId,
+            details: {
+              ownerDistributorId: {
+                from: current.owner_distributor_id,
+                to: dto.owner_distributor_id,
+              },
+            },
+          });
+        }
+        return updated;
       }
 
       if (
@@ -117,7 +142,30 @@ export class ClientsService {
           'This client has orders or collections in a paper that is not FINALIZED. Finalize those papers first, then move the client.',
         );
       }
-      return this.clientsRepository.update(id, dto, tx);
+      const updated = await this.clientsRepository.update(id, dto, tx);
+      // D2: group and owner changes are audited; unchanged fields are omitted.
+      const ownerChanged =
+        dto.owner_distributor_id !== undefined &&
+        dto.owner_distributor_id !== current.owner_distributor_id;
+      await recordChange(tx, {
+        entity: 'master_client',
+        entityId: id,
+        action: 'CLIENT_GROUP_CHANGED',
+        userId: actorId,
+        details: {
+          deliveryGroupId: {
+            from: current.delivery_group_id,
+            to: dto.delivery_group_id,
+          },
+          ...(ownerChanged && {
+            ownerDistributorId: {
+              from: current.owner_distributor_id,
+              to: dto.owner_distributor_id,
+            },
+          }),
+        },
+      });
+      return updated;
     });
   }
 

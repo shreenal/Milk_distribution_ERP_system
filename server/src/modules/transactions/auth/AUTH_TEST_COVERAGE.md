@@ -25,24 +25,24 @@ with their `refresh_token` rows.
 
 ## What is covered
 
-| Behaviour                                                                                                                                                       | Test                          |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
-| Login returns an access token, the session user and an httpOnly refresh cookie scoped to `/api/auth`; only the sha256 hash is stored                            | valid credentials             |
-| The access token authenticates `GET /auth/me`                                                                                                                   | valid credentials             |
-| Wrong password and an unknown username fail identically (dummy hash, no user enumeration)                                                                       | wrong password / unknown user |
-| A deactivated account is refused with 403 and no token is issued                                                                                                | deactivated account           |
-| DTO validation                                                                                                                                                  | missing password              |
-| Refresh rotates the token: new cookie, old row revoked, `replaced_by` set                                                                                       | rotates                       |
-| Missing or unknown cookie                                                                                                                                       | no cookie / unknown token     |
-| Expired refresh row                                                                                                                                             | expired token                 |
-| CSRF: an Origin outside `CORS_ORIGINS` is 403, a configured one is accepted                                                                                     | untrusted Origin              |
-| Reuse inside the 15 s grace keeps the rotated token valid                                                                                                       | reuse inside grace            |
-| Reuse after the grace revokes every token of the user                                                                                                           | reuse after grace             |
-| A deactivated user cannot refresh, and the claimed token stays consumed                                                                                         | deactivated after issue       |
-| Logout revokes the cookie token and clears the cookie; a missing cookie is a no-op; an untrusted Origin is 403                                                  | logout                        |
-| Logout-all revokes every session and requires a token                                                                                                           | logout-all                    |
-| `GET /auth/me` without a token, with a malformed token, and with a token of a since-deactivated user                                                            | /me                           |
-| Cookie attributes: TTL, path, SameSite, `SameSite=None` forcing `Secure`, `REFRESH_COOKIE_SECURE`, the production default, `read` parsing, trusted-origin check | `AuthCookieService`           |
+| Behaviour                                                                                                                                                                                    | Test                          |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| Login returns an access token, the session user and an httpOnly refresh cookie scoped to `/api/auth`; only the sha256 hash is stored                                                         | valid credentials             |
+| The access token authenticates `GET /auth/me`                                                                                                                                                | valid credentials             |
+| Wrong password and an unknown username fail identically (dummy hash, no user enumeration)                                                                                                    | wrong password / unknown user |
+| A deactivated account is refused with 403 and no token is issued                                                                                                                             | deactivated account           |
+| DTO validation                                                                                                                                                                               | missing password              |
+| Refresh rotates the token: new cookie, old row revoked, `replaced_by` set                                                                                                                    | rotates                       |
+| Missing or unknown cookie                                                                                                                                                                    | no cookie / unknown token     |
+| Expired refresh row                                                                                                                                                                          | expired token                 |
+| CSRF: an Origin outside `CORS_ORIGINS` is 403, a configured one is accepted                                                                                                                  | untrusted Origin              |
+| Reuse inside the 15 s grace keeps the rotated token valid                                                                                                                                    | reuse inside grace            |
+| Reuse after the grace revokes every token of the user                                                                                                                                        | reuse after grace             |
+| A deactivated user cannot refresh, and the claimed token stays consumed                                                                                                                      | deactivated after issue       |
+| Logout revokes the cookie token and clears the cookie; a missing cookie is a no-op; an untrusted Origin is 403                                                                               | logout                        |
+| Logout-all revokes every session and requires a token                                                                                                                                        | logout-all                    |
+| `GET /auth/me` without a token, with a malformed token, and with a token of a since-deactivated user                                                                                         | /me                           |
+| Cookie attributes: TTL, path, SameSite, `SameSite=None` forcing `Secure`, `REFRESH_COOKIE_SECURE`, the default-`Secure`-in-every-environment rule (C1), `read` parsing, trusted-origin check | `AuthCookieService`           |
 
 ## Not covered (flagged, not assumed)
 

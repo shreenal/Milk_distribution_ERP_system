@@ -3,9 +3,13 @@ import { PrismaService } from '../../../prisma/prisma.service.js';
 import { PrismaOrTransaction } from '../../../types/transaction.types.js';
 import {
   PropagationOutboxType,
+  PROPAGATION_OUTBOX_MAX_ATTEMPTS,
   PROPAGATION_OUTBOX_STATUS,
 } from './propagation-queue.constants.js';
 import { Prisma } from '../../../generated/prisma/client.js';
+
+const STUCK_MAX_ATTEMPTS_ERROR =
+  'Propagation outbox row was stuck in PROCESSING and reached the maximum number of attempts';
 
 type PropagationOutboxRow = {
   id: number;
@@ -333,17 +337,41 @@ export class PropagationOutboxRepository {
     return rows;
   }
 
+  /**
+   * A row stuck in PROCESSING is requeued and counts as one attempt. At max
+   * attempts (5) it becomes FAILED with the stuck reason (owner approval,
+   * 2026-12-18; PARKED_RULES CT-10.6).
+   */
   async requeueStuckProcessing(stuckSinceMs: number): Promise<number> {
     const cutoff = new Date(Date.now() - stuckSinceMs);
+    const stuck = {
+      status: PROPAGATION_OUTBOX_STATUS.PROCESSING,
+      updated_at: { lt: cutoff },
+    };
 
-    const result = await this.prisma.propagation_outbox.updateMany({
-      where: {
-        status: PROPAGATION_OUTBOX_STATUS.PROCESSING,
-        updated_at: { lt: cutoff },
-      },
-      data: { status: PROPAGATION_OUTBOX_STATUS.PENDING },
+    return this.prisma.$transaction(async (tx) => {
+      const requeued = await tx.propagation_outbox.updateMany({
+        where: {
+          ...stuck,
+          attempts: { lt: PROPAGATION_OUTBOX_MAX_ATTEMPTS - 1 },
+        },
+        data: {
+          status: PROPAGATION_OUTBOX_STATUS.PENDING,
+          attempts: { increment: 1 },
+        },
+      });
+      const failed = await tx.propagation_outbox.updateMany({
+        where: {
+          ...stuck,
+          attempts: { gte: PROPAGATION_OUTBOX_MAX_ATTEMPTS - 1 },
+        },
+        data: {
+          status: PROPAGATION_OUTBOX_STATUS.FAILED,
+          attempts: { increment: 1 },
+          last_error: STUCK_MAX_ATTEMPTS_ERROR.slice(0, 2000),
+        },
+      });
+      return requeued.count + failed.count;
     });
-
-    return result.count;
   }
 }

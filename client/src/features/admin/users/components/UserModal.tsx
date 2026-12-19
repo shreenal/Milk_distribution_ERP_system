@@ -26,6 +26,7 @@ export interface UserFormValues {
 interface UserModalProps {
   open: boolean;
   user: User | null;
+  currentUserId: number; // <-- Add this (or get from your useAuth hook)
   roles: Pick<Role, "id" | "name">[];
   isRolesLoading?: boolean;
   isSubmitting?: boolean;
@@ -36,6 +37,7 @@ interface UserModalProps {
 export function UserModal({
   open,
   user,
+  currentUserId,
   roles,
   isRolesLoading = false,
   isSubmitting = false,
@@ -52,6 +54,7 @@ export function UserModal({
       <UserForm
         key={user?.id ?? "new"}
         user={user}
+        currentUserId={currentUserId} // <-- 2. Pass it down here
         roles={roles}
         isRolesLoading={isRolesLoading}
         isSubmitting={isSubmitting}
@@ -74,6 +77,7 @@ const isPasswordValid = (value: string) =>
 function UserForm({
   user,
   roles,
+  currentUserId,
   isRolesLoading = false,
   isSubmitting = false,
   onClose,
@@ -88,14 +92,18 @@ function UserForm({
   const [isActive, setIsActive] = useState(user?.is_active ?? true);
 
   const isEditing = user !== null;
+  const isOtherAdmin =
+    isEditing && user.role?.name === "ADMIN" && user.id !== currentUserId;
   const trimmedFirst = firstName.trim();
   const trimmedLast = lastName.trim();
   const trimmedUsername = username.trim();
   const trimmedEmail = email.trim();
 
-  const passwordOk = isEditing
-    ? password === "" || isPasswordValid(password)
-    : isPasswordValid(password);
+  const passwordOk =
+    isEditing || isOtherAdmin
+      ? password === "" || isPasswordValid(password)
+      : isPasswordValid(password);
+
 
   const canSubmit =
     roleId !== null &&
@@ -176,31 +184,32 @@ function UserForm({
         />
       </MasterField>
 
-      <MasterField
-        label="Password"
-        htmlFor="user-password"
-        required={!isEditing}
-        description={
-          isEditing
-            ? "Leave blank to keep the current password. Changing it signs the user out of all sessions."
-            : "8 to 72 characters (at most 72 bytes)."
-        }
-        error={
-          password !== "" && !isPasswordValid(password)
-            ? "Password must be 8 to 72 characters and at most 72 bytes."
-            : undefined
-        }
-      >
-        <Input
-          id="user-password"
-          type="password"
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-          autoComplete="new-password"
-          disabled={isSubmitting}
-        />
-      </MasterField>
-
+      {!isOtherAdmin && (
+        <MasterField
+          label="Password"
+          htmlFor="user-password"
+          required={!isEditing}
+          description={
+            isEditing
+              ? "Leave blank to keep the current password. Changing it signs the user out of all sessions."
+              : "8 to 72 characters (at most 72 bytes)."
+          }
+          error={
+            password !== "" && !isPasswordValid(password)
+              ? "Password must be 8 to 72 characters and at most 72 bytes."
+              : undefined
+          }
+        >
+          <Input
+            id="user-password"
+            type="password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            autoComplete="new-password"
+            disabled={isSubmitting}
+          />
+        </MasterField>
+      )}
       <MasterDataSelector
         id="user-role"
         label="Role"

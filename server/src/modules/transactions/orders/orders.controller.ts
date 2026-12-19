@@ -60,8 +60,9 @@ export class OrdersController {
   async getSheetItems(
     @Param('sheetId', ParseIdPipe)
     sheetId: number,
+    @Req() req: { user: { role: string } },
   ) {
-    return this.ordersService.getSheetItemsService(sheetId);
+    return this.ordersService.getSheetItemsService(sheetId, req.user.role);
   }
 
   @Post('sheet/:sheetId/night-save')
@@ -71,11 +72,13 @@ export class OrdersController {
   async saveNightEntries(
     @Param('sheetId', ParseIdPipe) sheetId: number,
     @Body() dto: SaveNightEntriesRequestDto,
+    @Req() req: Request & { user: { id: number } },
   ) {
     return await this.ordersService.saveNightEntriesService(
       sheetId,
       dto.entries,
       dto.expectedUpdatedAt,
+      req.user.id,
     );
   }
 
@@ -87,12 +90,14 @@ export class OrdersController {
     @Param('sheetId', ParseIdPipe)
     sheetId: number,
     @Body() dto: SaveMorningEntriesRequestDto,
+    @Req() req: Request & { user: { id: number } },
   ) {
     return this.ordersService.saveMorningEntriesService(
       sheetId,
 
       dto.entries,
       dto.expectedUpdatedAt,
+      req.user.id,
     );
   }
 
@@ -102,8 +107,9 @@ export class OrdersController {
   async addProduct(
     @Param('sheetId', ParseIdPipe) sheetId: number,
     @Body() dto: AddProductDto,
+    @Req() req: Request & { user: { id: number } },
   ) {
-    return this.ordersService.addProductToSheet(sheetId, dto);
+    return this.ordersService.addProductToSheet(sheetId, dto, req.user.id);
   }
 
   // OD-17: admin only, REOPENED papers only. dryRun reports without writing.
@@ -126,6 +132,7 @@ export class OrdersController {
     @Param('sheetId', ParseIdPipe) sheetId: number,
     @Param('productId', ParseIdPipe) productId: number,
     @Query('expectedUpdatedAt') expectedUpdatedAt?: string,
+    @Req() req?: Request & { user: { id: number } },
   ) {
     // OD-12.7: omission is invalid. Explicit null is sent as the literal text "null".
     if (expectedUpdatedAt === undefined || expectedUpdatedAt === '') {
@@ -136,6 +143,11 @@ export class OrdersController {
     // a query string cannot carry a JSON null, so the literal text "null" is the
     // explicit-null token; any other value is parsed by the service
     const token = expectedUpdatedAt === 'null' ? null : expectedUpdatedAt;
-    return this.ordersService.removeProductFromSheet(sheetId, productId, token);
+    return this.ordersService.removeProductFromSheet(
+      sheetId,
+      productId,
+      token,
+      req?.user.id ?? null,
+    );
   }
 }

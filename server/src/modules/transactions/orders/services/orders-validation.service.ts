@@ -11,10 +11,20 @@ export class OrdersValidationService {
   constructor(private readonly ordersRepository: OrdersRepository) {}
 
   private productLabels(
-    items: { product_id: number; master_product: { code: string | null } }[],
+    items: {
+      product_id: number;
+      master_product: { name: string; code: string | null };
+    }[],
   ): string {
     return [
-      ...new Set(items.map((i) => i.master_product.code ?? `#${i.product_id}`)),
+      ...new Set(
+        items.map(
+          (i) =>
+            i.master_product.name ??
+            i.master_product.code ??
+            `#${i.product_id}`,
+        ),
+      ),
     ].join(', ');
   }
 

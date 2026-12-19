@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import {
   AllCommunityModule,
   ModuleRegistry,
@@ -100,9 +101,15 @@ export function ClientsGrid({
   reconcileInactive = false,
   onCellValueChanged,
 }: ClientsGridProps) {
-  const columnDefs: ColDef<ClientTrayRow>[] = [
-    ...buildColumnDefs(columns, editable, reconcileInactive),
-  ];
+  const columnDefs = useMemo<ColDef<ClientTrayRow>[]>(
+    () => buildColumnDefs(columns, editable, reconcileInactive),
+    [columns, editable, reconcileInactive],
+  );
+
+  const totalsRow = useMemo(
+    () => (totals ? [buildTotalsRow(totals)] : undefined),
+    [totals],
+  );
 
   return (
     <div className="ag-theme-quartz h-full w-full">
@@ -110,7 +117,7 @@ export function ClientsGrid({
         <AgGridReact<ClientTrayRow>
           theme={themeQuartz}
           rowData={rows}
-          pinnedBottomRowData={totals ? [buildTotalsRow(totals)] : undefined}
+          pinnedBottomRowData={totalsRow}
           columnDefs={columnDefs}
           domLayout="autoHeight"
           defaultColDef={{

@@ -20,6 +20,19 @@ type ForeignKey = {
 
 const DATABASE_URL = process.env.DATABASE_URL;
 
+// SA-2: credential hashes never belong in a snapshot file.
+const REDACTED = '[redacted]';
+
+const SENSITIVE_COLUMNS: Record<string, string[]> = {
+  users: ['password'],
+  refresh_token: ['token_hash'],
+};
+
+function isSensitiveColumn(tableName: string, columnName: string): boolean {
+  return SENSITIVE_COLUMNS[tableName]?.includes(columnName) ?? false;
+}
+
+
 if (!DATABASE_URL) {
   throw new Error('DATABASE_URL is not defined in .env');
 }
@@ -178,6 +191,7 @@ function buildForeignKeysSection(foreignKeys: ForeignKey[]): string {
 }
 
 function buildDataSection(
+  tableName: string,
   columns: Column[],
   rows: Record<string, unknown>[],
 ): string {
@@ -192,6 +206,10 @@ function buildDataSection(
 
   for (const row of rows) {
     const values = columnNames.map((columnName) => {
+      if (isSensitiveColumn(tableName, columnName) && row[columnName] != null) {
+        return REDACTED;
+      }
+
       const value = formatValue(row[columnName]);
       return escapeMarkdown(value);
     });
@@ -275,7 +293,7 @@ console.log('NODE POSTGRES RESULT:', result.rows);
     markdown += '\n';
 
     markdown += `### Data\n\n`;
-    markdown += buildDataSection(columns, rows);
+    markdown += buildDataSection(tableName, columns, rows);
     markdown += '\n';
 
     markdown += '---\n\n';

@@ -3,17 +3,39 @@ import { Transform } from 'class-transformer';
 import {
   IsBoolean,
   IsInt,
+  IsNotEmpty,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
   Min,
 } from 'class-validator';
-
-import { MAX_GST_PERCENTAGE } from '../products.constants.js';
+import {
+  HSN_CODE_MESSAGE,
+  HSN_CODE_REGEX,
+  MAX_GST_PERCENTAGE,
+  PRODUCT_NAME_MAX_LENGTH,
+} from '../products.constants.js';
 import { DecimalNumber } from '../../../../../common/dto/decimal-number.decorator.js';
 import { strictNumber } from '../../../../../common/dto/strict-number.transform.js';
 
 export class CreateProductDto {
+  /** Human label. Also the label frozen on new order and purchase lines. */
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(PRODUCT_NAME_MAX_LENGTH)
+  name!: string;
+
+  /** Optional GST tax classification. Not unique. Empty string clears it. */
+  @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim() || null : value,
+  )
+  @IsString()
+  @Matches(HSN_CODE_REGEX, { message: HSN_CODE_MESSAGE })
+  hsn_code?: string | null;
+
   @Transform(strictNumber)
   @IsInt()
   brand_id!: number;

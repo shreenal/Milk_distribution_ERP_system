@@ -84,9 +84,38 @@ export class TrayRulesRepository {
     });
   }
 
-  delete(id: number) {
-    return this.prisma.product_tray_rule.delete({
+  delete(id: number, db: PrismaOrTransaction = this.prisma) {
+    return db.product_tray_rule.delete({
       where: { id },
+    });
+  }
+
+  // F-11: order lines that already matched this rule's scope, on any paper.
+  async countMatchingOrderItems(
+    rule: {
+      brand_id: number | null;
+      product_group_id: number | null;
+      product_type_id: number | null;
+      packaging_type_id: number | null;
+      tray_type_id?: number;
+    },
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.order_sheet_items.count({
+      where: {
+        master_product: {
+          ...(rule.brand_id !== null ? { brand_id: rule.brand_id } : {}),
+          ...(rule.product_group_id !== null
+            ? { product_group_id: rule.product_group_id }
+            : {}),
+          ...(rule.product_type_id !== null
+            ? { product_type_id: rule.product_type_id }
+            : {}),
+          ...(rule.packaging_type_id !== null
+            ? { packaging_type_id: rule.packaging_type_id }
+            : {}),
+        },
+      },
     });
   }
 }

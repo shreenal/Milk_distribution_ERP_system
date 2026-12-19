@@ -2,7 +2,7 @@ import { Outlet } from "react-router-dom";
 
 import AppHeader from "./AppHeader";
 import AppSidebar from "./AppSidebar";
-
+import { ErrorBoundary } from "@/app/ErrorBoundary";
 import { SidebarInset, SidebarProvider } from "@/shared/components/ui/sidebar";
 import { ScrollArea } from "@/shared/components/ui/scroll-area";
 
@@ -16,7 +16,10 @@ export default function RootLayout() {
 
         <main className="min-h-0 min-w-0 flex-1">
           <ScrollArea className="h-full">
-            <Outlet />
+            {/* One broken page must not take down the sidebar and header. */}
+            <ErrorBoundary title="This page could not be shown">
+              <Outlet />
+            </ErrorBoundary>
           </ScrollArea>
         </main>
       </SidebarInset>

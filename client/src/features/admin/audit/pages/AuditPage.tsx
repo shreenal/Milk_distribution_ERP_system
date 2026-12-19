@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowRight } from "lucide-react";
 
 import { Badge } from "@/shared/components/ui/badge";
@@ -84,19 +84,6 @@ const ACTION_TONE: Record<PaperAuditAction, string> = {
   PURCHASE_TRAYS_REEVALUATED: "bg-muted text-muted-foreground",
 };
 
-// function userLabel(entry: PaperAuditEntry) {
-//   if (!entry.user) {
-//     // The user row was deleted (the log keeps the entry).
-//     return "Unknown user";
-//   }
-
-//   const name = `${entry.user.first_name} ${entry.user.last_name}`.trim();
-
-//   return name
-//     ? `${name} (${entry.user.username})`
-//     : entry.user.username;
-// }
-
 function StatusChange({ entry }: { entry: PaperAuditEntry }) {
   if (!entry.to_status) {
     return null;
@@ -158,35 +145,32 @@ export function AuditPanel() {
   const auditQuery = usePaperAuditPages(target, filters);
   const download = useDownloadCsv();
 
-  const entries = auditQuery.data?.pages.flat() ?? [];
+  // Memoised: `.flat()` creates a new array, and the effect below must not run
+  // on every render.
+  const pages = auditQuery.data?.pages;
+  const entries = useMemo(() => pages?.flat() ?? [], [pages]);
 
   useEffect(() => {
     setSeenUsers((previous) => {
       const base = previous.target === target ? previous.users : [];
-      const added = entries
-        .map((entry) => entry.user)
-        .filter(
-          (user): user is PaperAuditUser =>
-            user !== null && !base.some((known) => known.id === user.id),
-        );
+      const users = [...base];
 
-      return added.length === 0 && previous.target === target
-        ? previous
-        : {
-            paperId,
-            target,
-            users: [
-              ...base,
-              ...added.filter(
-                (user, index) =>
-                  added.findIndex((other) => other.id === user.id) === index,
-              ),
-            ],
-          };
+      for (const entry of entries) {
+        const user = entry.user;
+
+        if (user !== null && !users.some((known) => known.id === user.id)) {
+          users.push(user);
+        }
+      }
+
+      // Keep the same object when nothing was added, so this does not loop.
+      return users.length === base.length
+        ? { target, users: base }
+        : { target, users };
     });
     // `entries` is derived from `auditQuery.data`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [auditQuery.data, target]);
+  }, [entries, target]);
 
   const userItems = [
     { value: ALL, label: "All users" },

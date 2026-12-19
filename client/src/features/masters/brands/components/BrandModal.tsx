@@ -41,34 +41,6 @@ export function BrandModal({
   onSubmit,
 }: BrandModalProps) {
   return (
-    // <Dialog
-    //   open={open}
-    //   onOpenChange={(value) => {
-    //     if (!value && !isSubmitting) {
-    //       onClose();
-    //     }
-    //   }}
-    // >
-    //   <DialogContent>
-    //     <DialogHeader>
-    //       <DialogTitle>
-    //         {brand ? "Edit Brand" : "Add Brand"}
-    //       </DialogTitle>
-    //     </DialogHeader>
-
-    //     {/* Mounted only while open, so state is initialised once per open and
-    //         background refetches cannot overwrite what the user is typing. */}
-    //     {open && (
-    //       <BrandModalForm
-    //         key={brand?.id ?? "new"}
-    //         brand={brand}
-    //         isSubmitting={isSubmitting}
-    //         onClose={onClose}
-    //         onSubmit={onSubmit}
-    //       />
-    //     )}
-    //   </DialogContent>
-    // </Dialog>
     <MasterFormModal
       open={open}
       title={brand ? "Edit Brand" : "Add Brand"}
@@ -131,10 +103,6 @@ function BrandModalForm({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
-      {/* <Field>
-        <FieldLabel htmlFor="brand-name">
-          Brand Name <span className="text-destructive">*</span>
-        </FieldLabel> */}
       <MasterField label="Brand Name" htmlFor="brand-name" required>
         <Input
           id="brand-name"
@@ -147,10 +115,6 @@ function BrandModalForm({
         />
       </MasterField>
 
-      {/* <Field>
-        <FieldLabel htmlFor="brand-dairy">
-          Dairy <span className="text-destructive">*</span>
-        </FieldLabel> */}
       <MasterDataSelector
         id="brand-dairy"
         label="Dairy"
@@ -165,10 +129,6 @@ function BrandModalForm({
         getOptionValue={(dairy) => dairy.id}
       />
 
-      {/* <Field>
-        <FieldLabel htmlFor="brand-policy">
-          Gatepass Date Policy
-        </FieldLabel> */}
       <MasterField label="Gatepass Date Policy" htmlFor="brand-policy">
         <Select
           value={gatepassDatePolicy}
@@ -190,24 +150,6 @@ function BrandModalForm({
         </Select>
       </MasterField>
 
-      {/* <Field orientation="horizontal">
-        <FieldContent>
-          <FieldLabel htmlFor="brand-active">
-            Active
-          </FieldLabel>
-
-          <FieldDescription>
-            Inactive brands are left out of the active list used for selection.
-          </FieldDescription>
-        </FieldContent>
-
-        <Switch
-          id="brand-active"
-          checked={isActive}
-          onCheckedChange={setIsActive}
-          disabled={isSubmitting}
-        />
-      </Field> */}
       <MasterActiveField
         id="brand-active"
         checked={isActive}
@@ -215,29 +157,6 @@ function BrandModalForm({
         disabled={isSubmitting}
         description="Inactive brands are left out of the active list used for selection."
       />
-      {/* <div className="flex justify-end gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          onClick={onClose}
-          disabled={isSubmitting}
-        >
-          Cancel
-        </Button>
-
-        <Button
-          type="submit"
-          disabled={
-            isSubmitting || !trimmedName || dairyId === null
-          }
-        >
-          {isSubmitting
-            ? "Saving..."
-            : isEditing
-              ? "Update Brand"
-              : "Create Brand"}
-        </Button>
-      </div> */}
       <MasterFormFooter
         isSubmitting={isSubmitting}
         canSubmit={!!trimmedName && dairyId !== null}

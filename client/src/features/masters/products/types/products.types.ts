@@ -3,6 +3,10 @@ import type { ProductOrderUnit } from "../../product-order-units/types/product-o
 
 export interface Product {
   id: number;
+  /** Human label and the label frozen on new order and purchase lines. */
+  name: string;
+  /** Optional GST tax classification: 4, 6 or 8 digits, not unique. */
+  hsn_code: string | null;
   code: string;
   brand_id: number;
   product_group_id: number;
@@ -213,6 +217,8 @@ export interface ProductConfiguration extends ProductWithRelations {
 }
 
 export interface CreateProductRequest {
+  name: string;
+  hsn_code?: string | null;
   brand_id: number;
   product_group_id: number;
   product_type_id?: number | null;
@@ -311,6 +317,19 @@ export interface UpdateDistributorProcurementRuleRequest {
 export interface UpdateProductRequest extends Partial<CreateProductRequest> {}
 
 export type ProductsListResponse = ProductWithRelations[];
+
+export interface ProductsPagedResponse {
+  items: ProductWithRelations[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface ProductsQuery {
+  page?: number;
+  pageSize?: number;
+  search?: string;
+}
 
 export type ConfigurationStatus = "READY" | "PARTIAL" | "UNCONFIGURED";
 

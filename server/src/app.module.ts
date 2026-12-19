@@ -4,8 +4,6 @@ import {
   NestModule,
   RequestMethod,
 } from '@nestjs/common';
-import { AppController } from './app.controller.js';
-import { AppService } from './app.service.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { envValidationSchema } from './config/env.validation.js';
 import { ThrottlerModule } from '@nestjs/throttler';
@@ -55,6 +53,8 @@ import { OrderUnitTypesModule } from './modules/masters/products/order-unit-type
 import { ProductOrderUnitsModule } from './modules/masters/products/product-order-unit/product-order-units.module.js';
 import { RequestIdMiddleware } from './common/middleware/request-id.middleware.js';
 import { UserThrottlerGuard } from './common/guards/user-throttler.guard.js';
+import { RetentionService } from './common/maintenance/retention.service.js';
+import { ClientAdjustmentsModule } from './modules/masters/clients/client-adjustments/client-adjustments.module.js';
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -98,6 +98,7 @@ import { UserThrottlerGuard } from './common/guards/user-throttler.guard.js';
     VehiclesModule,
     GroupsModule,
     ClientsModule,
+    ClientAdjustmentsModule,
     ClientCategoriesModule,
     ProductLinksModule,
     ClientProductRatesModule,
@@ -111,8 +112,10 @@ import { UserThrottlerGuard } from './common/guards/user-throttler.guard.js';
     ReportModule,
     DependencyModule,
   ],
-  controllers: [AppController],
-  providers: [AppService, { provide: APP_GUARD, useClass: UserThrottlerGuard }],
+  providers: [
+    RetentionService,
+    { provide: APP_GUARD, useClass: UserThrottlerGuard },
+  ],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {

@@ -31,6 +31,7 @@ export class ExpenseTypesController {
   }
 
   @Get('active')
+  @Roles('EMPLOYEE', 'ADMIN')
   async findActive() {
     return this.expenseTypesService.findActive();
   }

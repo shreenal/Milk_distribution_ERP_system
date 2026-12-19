@@ -62,6 +62,12 @@ export class ProductLinksService {
     );
 
     if (existingLink) {
+      if (!existingLink.is_active) {
+        // F-11: re-adding the same inactive link reactivates it.
+        return this.productLinksRepository.update(existingLink.id, {
+          is_active: true,
+        });
+      }
       throw new ConflictException('Product link already exists');
     }
 
@@ -69,38 +75,6 @@ export class ProductLinksService {
   }
 
   async update(id: number, dto: UpdateProductLinksDto) {
-    // const productLink = await this.findById(id);
-
-    // const distributorId = dto.distributor_id ?? productLink.distributor_id;
-
-    // const productId = dto.product_id ?? productLink.product_id;
-
-    // if (dto.distributor_id !== undefined) {
-    //   const distributor = await this.distributorRepository.findById(
-    //     dto.distributor_id,
-    //   );
-
-    //   if (!distributor) {
-    //     throw new NotFoundException('Distributor not found');
-    //   }
-    // }
-
-    // if (dto.product_id !== undefined) {
-    //   const product = await this.productsRepository.findById(dto.product_id);
-
-    //   if (!product) {
-    //     throw new NotFoundException('Product not found');
-    //   }
-    // }
-
-    // const existingLink = await this.productLinksRepository.findDuplicate(
-    //   distributorId,
-    //   productId,
-    // );
-
-    // if (existingLink && existingLink.id !== id) {
-    //   throw new ConflictException('Product link already exists');
-    // }
     return runSerializableTransaction(this.prisma, async (tx) => {
       const link = await this.findById(id, tx);
 
@@ -121,8 +95,17 @@ export class ProductLinksService {
   }
 
   async delete(id: number) {
-    await this.findById(id);
+    return runSerializableTransaction(this.prisma, async (tx) => {
+      const link = await this.findById(id, tx);
+      const used = await this.productLinksRepository.countAllUsage(link, tx);
 
-    return this.productLinksRepository.delete(id);
+      if (used > 0) {
+        throw new ConflictException(
+          'This product link is used by rates, order lines, allocations or purchases, so it cannot be deleted. Deactivate it instead.',
+        );
+      }
+
+      return this.productLinksRepository.delete(id, tx);
+    });
   }
 }

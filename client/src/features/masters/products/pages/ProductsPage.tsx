@@ -28,9 +28,11 @@ export default function ProductsPage() {
   const [productToDelete, setProductToDelete] =
     useState<ProductWithRelations | null>(null);
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const pageSize = 50;
 
   const { data, isLoading, isError, isFetching, error, refetch } =
-    useProducts();
+    useProducts({ page, pageSize, search });
 
   const {
     data: configuration,
@@ -40,23 +42,10 @@ export default function ProductsPage() {
 
   const deleteProduct = useDeleteProduct();
 
-  const products = data ?? [];
-
-  const filteredProducts = products.filter((product) => {
-    const term = search.trim().toLowerCase();
-
-    if (!term) {
-      return true;
-    }
-
-    return [
-      product.code,
-      product.master_brand.name,
-      product.master_product_group.name,
-      product.master_product_type?.name,
-      product.master_packaging_type?.name,
-    ].some((value) => (value ?? "").toLowerCase().includes(term));
-  });
+  // G4: paging and search are done on the server.
+  const products = data?.items ?? [];
+  const total = data?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   const closeModal = () => {
     setIsModalOpen(false);
@@ -86,17 +75,6 @@ export default function ProductsPage() {
       <MasterPageHeader
         title="Products"
         description="Manage product catalog"
-        // action={
-        //   <Button
-        //     onClick={() => {
-        //       setEditingProductId(null);
-        //       setIsModalOpen(true);
-        //     }}
-        //   >
-        //     <Plus className="mr-2 size-4" />
-        //     Add Product
-        //   </Button>
-        //   }
         action={
           <MasterAddButton
             label="Add Product"
@@ -110,29 +88,12 @@ export default function ProductsPage() {
 
       <MasterSearch
         value={search}
-        onChange={setSearch}
+        onChange={(value) => {
+          setSearch(value);
+          setPage(1);
+        }}
         placeholder="Search products..."
       />
-
-      {/* {isLoading ? (
-        <div className="p-6 text-center text-muted-foreground">
-          Loading products...
-        </div>
-      ) : isError && !data ? (
-        <div className="space-y-3 p-6 text-center">
-          <p className="text-destructive">
-            {getApiErrorMessage(error, "Failed to load products.")}
-          </p>
-
-          <Button
-            variant="outline"
-            onClick={() => refetch()}
-            disabled={isFetching}
-          >
-            Retry
-          </Button>
-        </div>
-      ) : ( */}
       <MasterPageState
         isLoading={isLoading}
         isError={isError && !data}
@@ -143,7 +104,7 @@ export default function ProductsPage() {
         isRetrying={isFetching}
       >
         <ProductsTable
-          products={filteredProducts}
+          products={products}
           onEdit={(id) => {
             setEditingProductId(id);
             setIsModalOpen(true);
@@ -158,10 +119,36 @@ export default function ProductsPage() {
         />
       </MasterPageState>
 
+      <div className="flex items-center justify-between text-sm">
+        <span className="text-muted-foreground">
+          Page {page} of {totalPages} ({total} products)
+        </span>
+        <div className="flex gap-2">
+          <Button
+            variant="outline"
+            disabled={page <= 1}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+          >
+            Previous
+          </Button>
+          <Button
+            variant="outline"
+            disabled={page >= totalPages}
+            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+          >
+            Next
+          </Button>
+        </div>
+      </div>
+
       {configurationProductId !== null && (
         <MasterSection
           title="Product Configuration"
-          description={configuration?.code}
+          description={
+            configuration
+              ? `${configuration.name} (${configuration.code})`
+              : undefined
+          }
           action={
             <Button
               variant="outline"
@@ -197,7 +184,7 @@ export default function ProductsPage() {
       <MasterConfirmDialog
         open={productToDelete !== null}
         title="Delete product"
-        description={`Delete "${productToDelete?.code ?? ""}"? This cannot be undone. A product that is linked to distributors, rates, orders or purchases cannot be deleted; mark it inactive instead.`}
+        description={`Delete "${productToDelete?.name ?? ""}"? This cannot be undone. A product that is linked to distributors, rates, orders or purchases cannot be deleted; mark it inactive instead.`}
         isPending={deleteProduct.isPending}
         onConfirm={handleConfirmDelete}
         onCancel={() => setProductToDelete(null)}

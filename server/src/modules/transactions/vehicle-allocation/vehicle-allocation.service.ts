@@ -25,6 +25,7 @@ import { WorkflowBuilder } from '../workflow/workflow.builder.js';
 import { PrismaService } from '../../../prisma/prisma.service.js';
 import { TRANSACTION_CONFIG } from '../../../common/transactions/transaction.constants.js';
 import { runSerializableTransaction } from '../../../common/transactions/transaction-runner.js';
+import { recordChange } from '../../../common/audit/change-audit.js';
 import { GroupSummaryBuilder } from '../../../common/builders/group-summary.builder.js';
 import { buildAllocationKey } from '../../../common/utils/allocation-key.util.js';
 import { optimisticConcurrency } from '../../../common/transactions/optimistic-concurrency.service.js';
@@ -230,7 +231,11 @@ export class VehicleAllocationService {
   // Save (full snapshot)
   // ---------------------------------------------------------------------
 
-  async saveVehicleAllocations(paperId: number, dto: SaveVehicleAllocationDto) {
+  async saveVehicleAllocations(
+    paperId: number,
+    dto: SaveVehicleAllocationDto,
+    actorId: number | null = null,
+  ) {
     return runSerializableTransaction(this.prisma, async (tx) => {
       const { existingPaper } = await this.loadWritableContext(
         paperId,
@@ -378,6 +383,25 @@ export class VehicleAllocationService {
 
       await this.reconciliationService.markReconciled(resolvable, tx);
 
+      // D1: every real save writes an audit row.
+      await recordChange(tx, {
+        entity: 'vehicle_allocation_paper',
+        entityId: allocationPaper.id,
+        paperId,
+        action: 'VEHICLE_ALLOCATION_SAVED',
+        userId: actorId,
+        details: {
+          session: dto.session,
+          allocations: incoming.map((a) => ({
+            vehicleId: a.vehicle_id,
+            distributorId: a.distributor_id,
+            category: a.category,
+            productId: a.product_id,
+            allocatedQty: a.allocated_qty,
+          })),
+        },
+      });
+
       return {
         success: true,
         changed: true,
@@ -395,6 +419,7 @@ export class VehicleAllocationService {
   async reconcileVehicleAllocations(
     paperId: number,
     dto: ReconcileVehicleAllocationDto,
+    actorId: number | null = null,
   ) {
     return runSerializableTransaction(this.prisma, async (tx) => {
       const { existingPaper } = await this.loadWritableContext(
@@ -474,6 +499,28 @@ export class VehicleAllocationService {
         tx,
       );
       await this.reconciliationService.markReconciled(resolvable, tx);
+
+      // D1 / F-10: reconciliation is a real write and writes an audit row with
+      // the acting user in the same transaction.
+      await recordChange(tx, {
+        entity: 'vehicle_allocation_paper',
+        entityId: allocationPaper.id,
+        paperId,
+        action: 'VEHICLE_ALLOCATION_RECONCILED',
+        userId: actorId,
+        details: {
+          session: dto.session,
+          removedAllocations: detection.invalid.map(({ row, reason }) => ({
+            vehicleId: row.vehicle_id,
+            distributorId: row.distributor_id,
+            category: row.category,
+            productId: row.product_id,
+            allocatedQty: Number(row.allocated_qty),
+            reason,
+          })),
+          reconciledAnomalyIds: resolvable.map((a) => a.id),
+        },
+      });
 
       return {
         success: true,

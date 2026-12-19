@@ -9,7 +9,7 @@
  *   again. It does not rely on the seed.
  * - Papers use sale dates from 2091 onwards so they never collide with real data.
  */
-import { ValidationPipe } from '@nestjs/common';
+import { StrictParamValidationPipe } from '../../src/common/pipes/strict-param-validation.pipe.js';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
@@ -41,7 +41,7 @@ import { VehicleAllocationModule } from '../../src/modules/transactions/vehicle-
 import { PurchaseModule } from '../../src/modules/transactions/purchase/purchase.module.js';
 import { CollectionsModule } from '../../src/modules/transactions/collections/collections.module.js';
 
-process.env.SECRET ??= 'orders-test-secret';
+process.env.SECRET ??= 'orders-test-secret-0123456789abcdef';
 process.env.CORS_ORIGINS ??= 'http://localhost:5173';
 
 export const DAY = 24 * 60 * 60 * 1000;
@@ -98,6 +98,7 @@ export type TBrand = {
   trayTypeId: number | null;
 };
 export type TProduct = {
+  name: string;
   id: number;
   code: string;
   size: number;
@@ -329,6 +330,9 @@ export async function createWorld() {
     const p = await db.master_product.create({
       data: {
         code: o.code ?? `T${sfx}P${size}`,
+        // The label frozen on new order and purchase lines (OD-10.4).
+        name: `Test Product ${size}L`,
+        hsn_code: '0401',
         brand_id: brand.id,
         product_group_id: group.id,
         product_type_id: brand.types[category],
@@ -360,7 +364,7 @@ export async function createWorld() {
       const rate = d.rate === undefined ? 56 : d.rate;
       if (rate !== null) await addDistRate(link.id, rate);
     }
-    return { id: p.id, code: p.code!, size, links };
+    return { id: p.id, name: p.name, code: p.code!, size, links };
   }
 
   async function addGroup(): Promise<TGroup> {
@@ -622,8 +626,9 @@ export async function createOrdersTestContext(
   });
   app.useBodyParser('json', { limit: '1mb' });
   app.setGlobalPrefix('api');
+  // G-9 / PA-5.6: same pipe as main.ts, so ids like 1.0 or 1e3 are 400 here too.
   app.useGlobalPipes(
-    new ValidationPipe({
+    new StrictParamValidationPipe({
       whitelist: true,
       forbidNonWhitelisted: true,
       transform: true,

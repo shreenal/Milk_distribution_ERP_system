@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 
@@ -45,8 +46,12 @@ export class VehiclesController {
   }
 
   @Patch(':id')
-  update(@Param('id', ParseIdPipe) id: number, @Body() dto: UpdateVehicleDto) {
-    return this.vehiclesService.update(id, dto);
+  update(
+    @Param('id', ParseIdPipe) id: number,
+    @Body() dto: UpdateVehicleDto,
+    @Req() req: { user: { id: number } },
+  ) {
+    return this.vehiclesService.update(id, dto, req.user.id);
   }
 
   @Delete(':id')

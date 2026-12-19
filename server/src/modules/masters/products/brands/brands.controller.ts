@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 
@@ -49,8 +50,9 @@ export class BrandsController {
   async update(
     @Param('id', ParseIdPipe) id: number,
     @Body() dto: UpdateBrandDto,
+    @Req() req: { user: { id: number } },
   ) {
-    return this.brandsService.update(id, dto);
+    return this.brandsService.update(id, dto, req.user.id);
   }
 
   @Delete(':id')

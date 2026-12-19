@@ -7,6 +7,7 @@ import {
   ParseEnumPipe,
   Post,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 
@@ -51,8 +52,13 @@ export class VehicleAllocationController {
     paperId: number,
     @Body()
     dto: SaveVehicleAllocationDto,
+    @Req() req: { user: { id: number } },
   ) {
-    return this.vehicleAllocationService.saveVehicleAllocations(paperId, dto);
+    return this.vehicleAllocationService.saveVehicleAllocations(
+      paperId,
+      dto,
+      req.user.id,
+    );
   }
 
   // VA-7.4: removes invalid allocations (keeping the evidence) and closes
@@ -66,10 +72,12 @@ export class VehicleAllocationController {
     paperId: number,
     @Body()
     dto: ReconcileVehicleAllocationDto,
+    @Req() req: { user: { id: number } },
   ) {
     return this.vehicleAllocationService.reconcileVehicleAllocations(
       paperId,
       dto,
+      req.user.id,
     );
   }
 }

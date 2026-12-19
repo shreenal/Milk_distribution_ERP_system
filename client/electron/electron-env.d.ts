@@ -21,7 +21,14 @@ declare namespace NodeJS {
   }
 }
 
-// Used in Renderer process, expose in `preload.ts`
+// Used in Renderer process, exposed by `preload.ts` through contextBridge.
+// Keep this in sync with the object passed to `exposeInMainWorld`.
+interface ElectronAPI {
+  send: (channel: string, data?: unknown) => void;
+  invoke: <T = unknown>(channel: string, data?: unknown) => Promise<T>;
+  on: (channel: string, callback: (...args: unknown[]) => void) => () => void;
+}
+
 interface Window {
-  ipcRenderer: import("electron").IpcRenderer;
+  electronAPI: ElectronAPI;
 }

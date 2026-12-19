@@ -25,37 +25,6 @@ export function BankModal({
   onSubmit,
 }: BankModalProps) {
   return (
-    // <Dialog
-    //   open={open}
-    //   onOpenChange={(value) => {
-    //     if (!value && !isSubmitting) {
-    //       onClose();
-    //     }
-    //   }}
-    // >
-    //   <DialogContent>
-    //     <DialogHeader>
-    //       <DialogTitle>
-    //         {bank ? "Edit Bank" : "Add Bank"}
-    //       </DialogTitle>
-    //     </DialogHeader>
-
-    //     {/*
-    //       The form owns its state and is mounted only while the dialog is
-    //       open, so values are initialised once per open. Background refetches
-    //       of the list can no longer overwrite what the user is typing.
-    //     */}
-    //     {open && (
-    //       <BankForm
-    //         key={bank?.id ?? "new"}
-    //         bank={bank}
-    //         isSubmitting={isSubmitting}
-    //         onClose={onClose}
-    //         onSubmit={onSubmit}
-    //       />
-    //     )}
-    //   </DialogContent>
-    // </Dialog>
     <MasterFormModal
       open={open}
       title={bank ? "Edit Bank" : "Add Bank"}
@@ -102,10 +71,6 @@ function BankForm({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
-      {/* <Field>
-        <FieldLabel htmlFor="bank-name">
-          Name <span className="text-destructive">*</span>
-        </FieldLabel> */}
       <MasterField label="Name" htmlFor="bank-name" required>
         <Input
           id="bank-name"
@@ -116,25 +81,6 @@ function BankForm({
           disabled={isSubmitting}
           placeholder="Enter bank name"
         />
-
-        {/* <Field orientation="horizontal">
-        <FieldContent>
-          <FieldLabel htmlFor="bank-active">
-            Active
-          </FieldLabel>
-
-          <FieldDescription>
-            Inactive banks are left out of the active list used for selection.
-          </FieldDescription>
-        </FieldContent>
-
-        <Switch
-          id="bank-active"
-          checked={isActive}
-          onCheckedChange={setIsActive}
-          disabled={isSubmitting}
-        />
-      </Field> */}
         <MasterActiveField
           id="bank-active"
           checked={isActive}
@@ -143,28 +89,6 @@ function BankForm({
           description="Inactive banks are left out of the active list used for selection."
         />
       </MasterField>
-
-      {/* <div className="flex justify-end gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          onClick={onClose}
-          disabled={isSubmitting}
-        >
-          Cancel
-        </Button>
-
-        <Button
-          type="submit"
-          disabled={isSubmitting || !trimmedName}
-        >
-          {isSubmitting
-            ? "Saving..."
-            : isEditing
-              ? "Update Bank"
-              : "Create Bank"}
-        </Button>
-      </div> */}
       <MasterFormFooter
         isSubmitting={isSubmitting}
         canSubmit={!!trimmedName}

@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import {
   AllCommunityModule,
   ModuleRegistry,
@@ -146,22 +147,24 @@ export function DairyTraysGrid({
   reconcileInactive = false,
   onCellValueChanged,
 }: DairyTraysGridProps) {
-  const backendColumnDefs = buildColumnDefs(
-    columns,
-    editable,
-    reconcileInactive,
+  const columnDefs = useMemo<ColDef<DairyTrayRow>[]>(
+    () => [
+      ...buildColumnDefs(columns, editable, reconcileInactive),
+      {
+        headerName: "Session",
+        field: "deliverySession",
+        pinned: "left",
+        editable: false,
+        minWidth: 110,
+      },
+    ],
+    [columns, editable, reconcileInactive],
   );
 
-  const columnDefs: ColDef<DairyTrayRow>[] = [
-    ...backendColumnDefs,
-    {
-      headerName: "Session",
-      field: "deliverySession",
-      pinned: "left",
-      editable: false,
-      minWidth: 110,
-    },
-  ];
+  const totalsRow = useMemo(
+    () => [buildTotalsRow(totals, session)],
+    [totals, session],
+  );
 
   return (
     <div className="ag-theme-quartz h-full w-full">
@@ -169,7 +172,7 @@ export function DairyTraysGrid({
         <AgGridReact<DairyTrayRow>
           theme={themeQuartz}
           rowData={rows}
-          pinnedBottomRowData={[buildTotalsRow(totals, session)]}
+          pinnedBottomRowData={totalsRow}
           columnDefs={columnDefs}
           domLayout="autoHeight"
           defaultColDef={{

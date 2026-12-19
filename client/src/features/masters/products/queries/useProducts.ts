@@ -1,10 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
 import { productsApi } from "../api/products.api";
+import type { ProductsQuery } from "../types/products.types";
 
-export function useProducts() {
+export function useProducts(query: ProductsQuery = {}) {
   return useQuery({
-    queryKey: ["products"],
-    queryFn: () => productsApi.getAll(),
+    queryKey: [
+      "products",
+      "paged",
+      query.page ?? 1,
+      query.pageSize ?? 50,
+      query.search ?? "",
+    ],
+    queryFn: () => productsApi.getAll(query),
     staleTime: 1000 * 60 * 5, // 5 minutes
     gcTime: 1000 * 60 * 10, // 10 minutes
   });

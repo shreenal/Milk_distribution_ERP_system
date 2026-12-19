@@ -210,6 +210,12 @@ export class CollectionsService {
           );
         }
 
+        if (sheet.no_operation) {
+          throw new BadRequestException(
+            'This route is marked as no-operation. Unmark it before saving collections.',
+          );
+        }
+
         const status = sheet.order_paper.status;
         if (!p.canEdit(status)) {
           throw new BadRequestException(p.notAllowedMessage(status));

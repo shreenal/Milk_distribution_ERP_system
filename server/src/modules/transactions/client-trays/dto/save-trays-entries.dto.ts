@@ -1,5 +1,5 @@
 // trays/dto/save-trays-entries.dto.ts
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
@@ -26,6 +26,10 @@ export class SaveTrayReturnDto {
   @IsEnum(SupplyCategory)
   category!: SupplyCategory;
 
+  // B8: blank or null means 0, the same as an explicit 0.
+  @Transform(({ value }: { value: unknown }) =>
+    value === '' || value === null ? 0 : value,
+  )
   @IsInt()
   @Min(0)
   @Max(MAX_RETURNED_TRAYS)

@@ -45,10 +45,21 @@ export class RefreshTokenRepository {
     return result.count === 1;
   }
 
-  async setReplacedBy(id: number, replacedById: number) {
-    return this.prisma.refresh_token.update({
-      where: { id },
-      data: { replaced_by: replacedById },
+  /**
+   * STATE_MACHINES §8: create the rotated token and set the old row's
+   * replaced_by in one transaction. A crash between the two writes used to
+   * leave replaced_by null, so reuse detection never fired for that token.
+   */
+  async rotate(id: number, userId: number, tokenHash: string, expiresAt: Date) {
+    return this.prisma.$transaction(async (tx) => {
+      const created = await tx.refresh_token.create({
+        data: { user_id: userId, token_hash: tokenHash, expires_at: expiresAt },
+      });
+      await tx.refresh_token.update({
+        where: { id },
+        data: { replaced_by: created.id },
+      });
+      return created;
     });
   }
 }

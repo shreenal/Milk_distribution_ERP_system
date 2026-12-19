@@ -392,6 +392,44 @@ export class PaperRepository {
   }
 
   /** Returns how many sheets actually changed (already-correct ones are skipped). */
+  // B10: sheet ids that still have non-zero order lines or collections.
+  async findSheetIdsWithData(
+    sheetIds: number[],
+    db: PrismaOrTransaction = this.prisma,
+  ): Promise<number[]> {
+    if (sheetIds.length === 0) return [];
+    const [lines, collections] = await Promise.all([
+      db.order_sheet_items.findMany({
+        where: {
+          order_sheet_id: { in: sheetIds },
+          OR: [{ ordered_qty: { gt: 0 } }, { delivered_qty: { gt: 0 } }],
+        },
+        select: { order_sheet_id: true },
+        distinct: ['order_sheet_id'],
+      }),
+      db.client_collection.findMany({
+        where: {
+          order_sheet_id: { in: sheetIds },
+          OR: [
+            { cash_collection: { gt: 0 } },
+            { office_cash_collection: { gt: 0 } },
+            { cheque_collection: { gt: 0 } },
+            { online_collection: { gt: 0 } },
+            { bank_deposit: { gt: 0 } },
+          ],
+        },
+        select: { order_sheet_id: true },
+        distinct: ['order_sheet_id'],
+      }),
+    ]);
+    return [
+      ...new Set([
+        ...lines.map((l) => l.order_sheet_id),
+        ...collections.map((c) => c.order_sheet_id),
+      ]),
+    ];
+  }
+
   async setSheetsNoOperation(
     paperId: number,
     sheetIds: number[],
@@ -435,6 +473,7 @@ export class PaperRepository {
     paperId: number | null,
     filters: PaperAuditFilters = {},
     db: PrismaOrTransaction = this.prisma,
+    maxLimit: number = PAPER_AUDIT_LIST_LIMIT,
   ) {
     const scope = paperId ?? filters.paperId;
     return db.paper_audit_log.findMany({
@@ -464,10 +503,7 @@ export class PaperRepository {
         },
       },
       orderBy: { id: 'desc' },
-      take: Math.min(
-        Math.max(filters.limit ?? PAPER_AUDIT_LIST_LIMIT, 1),
-        PAPER_AUDIT_LIST_LIMIT,
-      ),
+      take: Math.min(Math.max(filters.limit ?? maxLimit, 1), maxLimit),
     });
   }
 

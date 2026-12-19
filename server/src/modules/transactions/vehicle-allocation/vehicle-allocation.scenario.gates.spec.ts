@@ -247,6 +247,18 @@ describe('Vehicle Allocation submission gates', () => {
     await expect(night(s.paperId)).resolves.toBeUndefined();
   });
 
+  it('V-167 a stored row whose demand moved to a no-operation sheet is ignored by submit and kept until the next save (B10, F-13)', async () => {
+    const s = await prep();
+    await saveOk(s.paperId, [al(s.v1, s.dist, s.p, 10)]);
+    await ctx.db.order_sheet.update({
+      where: { id: s.sheet.sheetId },
+      data: { no_operation: true },
+    });
+    await expect(night(s.paperId)).resolves.toBeUndefined();
+    expect(await vaRows(ctx, s.paperId)).toHaveLength(1);
+    expect(await vaAnomalies(ctx, s.paperId)).toHaveLength(0);
+  });
+
   it('V-130 the gate never cleans up: invalid rows are reported, not removed', async () => {
     const s = await prep();
     await saveOk(s.paperId, [al(s.v1, s.dist, s.p, 10)]);

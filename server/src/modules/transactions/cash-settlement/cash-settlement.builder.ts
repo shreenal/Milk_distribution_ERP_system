@@ -9,7 +9,7 @@ import {
   RouteSettlementRowDto,
 } from './dto/cash-settlement-response.dto.js';
 
-import { OrderPaperStatus } from '../../../generated/prisma/client.js';
+import { WorkflowStateService } from '../workflow/workflow-state.service.js';
 import { CashSettlementCalculationService } from '../../../common/calculators/cash-settlement.calculator.js';
 import { toDecimal, toMoney } from '../../../common/utils/money.util.js';
 
@@ -17,6 +17,7 @@ import { toDecimal, toMoney } from '../../../common/utils/money.util.js';
 export class CashSettlementBuilder {
   constructor(
     private readonly cashSettlementCalculationService: CashSettlementCalculationService,
+    private readonly workflowState: WorkflowStateService,
   ) {}
   buildCashSettlement(
     paper: NonNullable<
@@ -213,7 +214,7 @@ export class CashSettlementBuilder {
     const totalDeposits =
       this.cashSettlementCalculationService.getTotalDeposits(bankDeposits);
 
-    if (paper.status === OrderPaperStatus.REOPENED) {
+    if (this.workflowState.usesReconciliationSummary(paper.status)) {
       const historicalRouteDenominationCash = totalRouteDenominationCash;
 
       const historicalDirectCollectionCash = directCollectionCash;

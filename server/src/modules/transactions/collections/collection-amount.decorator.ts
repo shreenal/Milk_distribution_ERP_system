@@ -2,7 +2,6 @@ import { applyDecorators } from '@nestjs/common';
 import { Transform } from 'class-transformer';
 import {
   IsNumber,
-  IsOptional,
   Max,
   Min,
   ValidateBy,
@@ -13,7 +12,7 @@ import { COLLECTION_AMOUNT } from './collections.constants.js';
 
 /**
  * CD-5: one rule for every money amount in Collections.
- *  - null / "" / omitted  => accepted, treated as 0 by the service (CD-5.1)
+ *  - null / "" => 0 (B8); omitted => 400
  *  - JSON number only, 0 .. COLLECTION_AMOUNT.MAX
  *  - at most 2 decimal places, rejected (never rounded) otherwise
  * The decimal check uses Decimal rather than class-validator's maxDecimalPlaces,
@@ -21,8 +20,10 @@ import { COLLECTION_AMOUNT } from './collections.constants.js';
  */
 export const CollectionAmount = () =>
   applyDecorators(
-    Transform(({ value }: { value: unknown }) => (value === '' ? null : value)),
-    IsOptional(),
+    // B8: every column of a phase is required. Blank or null saves 0; omitted is 400.
+    Transform(({ value }: { value: unknown }) =>
+      value === '' || value === null ? 0 : value,
+    ),
     IsNumber(
       { allowNaN: false, allowInfinity: false },
       { message: (a: ValidationArguments) => `${a.property} must be a number` },

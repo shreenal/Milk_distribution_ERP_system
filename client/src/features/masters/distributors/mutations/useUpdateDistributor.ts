@@ -5,17 +5,19 @@ import type { UpdateDistributorRequest } from "../types/distributors.types";
 import { getApiErrorMessage } from "@/shared/api/error";
 import { toast } from "@/shared/components/ui/toast";
 
-export function useUpdateDistributor(id: number | null) {
+export function useUpdateDistributor() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (data: UpdateDistributorRequest) => {
-      if (id === null) {
-        throw new Error("Distributor ID is required");
-      }
-
-      return distributorsApi.update(id, data);
-    },
+    // The id is passed with the save, so the page can share one CRUD scaffold
+    // and no longer has to create the mutation for the id being edited.
+    mutationFn: ({
+      id,
+      data,
+    }: {
+      id: number;
+      data: UpdateDistributorRequest;
+    }) => distributorsApi.update(id, data),
 
     // The ["distributors"] prefix also covers ["distributors", id].
     onSuccess: (distributor) => {

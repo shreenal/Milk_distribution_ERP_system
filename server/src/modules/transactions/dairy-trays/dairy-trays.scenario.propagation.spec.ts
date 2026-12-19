@@ -419,6 +419,17 @@ describe('DY-104 to DY-106 range recalculation', () => {
     }
   });
 
+  it('DY-107: [G-2] two parallel range requests create one PENDING row per paper', async () => {
+    const p1 = await dtPaper(ctx, 22);
+    const [r1, r2] = await Promise.all([
+      dt.recalc({ fromDate: day(22), toDate: day(22) }),
+      dt.recalc({ fromDate: day(22), toDate: day(22) }),
+    ]);
+    expect(r1.status, text(r1)).toBe(200);
+    expect(r2.status, text(r2)).toBe(200);
+    expect(await forwardJobs(ctx, p1.paperId)).toHaveLength(1);
+  });
+
   it('DY-105: a range with no papers is papersQueued 0, operations []', async () => {
     const r = await dt.recalc({ fromDate: '2098-06-01', toDate: '2098-06-03' });
     expect(r.status, text(r)).toBe(200);

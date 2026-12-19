@@ -23,7 +23,7 @@ export function useUpdateProduct(id: number | null) {
       toast.add({
         type: "success",
         title: "Product updated",
-        description: `"${product.code}" was saved.`,
+        description: `"${product.name}" was saved.`,
       });
 
       return Promise.all([

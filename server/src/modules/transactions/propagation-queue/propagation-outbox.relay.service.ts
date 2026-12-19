@@ -45,13 +45,20 @@ export class PropagationOutboxRelayService {
 
   @Interval(PROPAGATION_OUTBOX_RELAY_INTERVAL_MS * 12)
   async requeueStuck(): Promise<void> {
-    const count = await this.outboxRepository.requeueStuckProcessing(
-      PROPAGATION_OUTBOX_STUCK_AFTER_MS,
-    );
+    try {
+      const count = await this.outboxRepository.requeueStuckProcessing(
+        PROPAGATION_OUTBOX_STUCK_AFTER_MS,
+      );
 
-    if (count > 0) {
-      this.logger.warn(
-        `Requeued ${count} propagation outbox row(s) stuck in PROCESSING`,
+      if (count > 0) {
+        this.logger.warn(
+          `Requeued or failed ${count} propagation outbox row(s) stuck in PROCESSING`,
+        );
+      }
+    } catch (error) {
+      this.logger.error(
+        'Propagation outbox requeue tick failed',
+        error as Error,
       );
     }
   }

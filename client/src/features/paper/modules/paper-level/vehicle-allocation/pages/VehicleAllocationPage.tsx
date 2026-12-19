@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import axios from "axios";
 import type { CellValueChangedEvent } from "ag-grid-community";
 
@@ -65,10 +65,33 @@ function getDeletionConfirmation(
     : null;
 }
 
+// The session belongs to the page and survives a paper change. Everything
+// below it is scoped to one paper by remounting the content under the id, so
+// no effect has to clear the draft afterwards.
 export default function VehicleAllocationPage() {
   const { selectedPaperId } = usePaperContext();
 
   const [session, setSession] = useState<DeliverySession>("NIGHT");
+
+  return (
+    <VehicleAllocationContent
+      key={selectedPaperId ?? "none"}
+      session={session}
+      onSessionChange={setSession}
+    />
+  );
+}
+
+type VehicleAllocationContentProps = {
+  session: DeliverySession;
+  onSessionChange: (session: DeliverySession) => void;
+};
+
+function VehicleAllocationContent({
+  session,
+  onSessionChange,
+}: VehicleAllocationContentProps) {
+  const { selectedPaperId } = usePaperContext();
 
   const paperId = selectedPaperId ?? 0;
 
@@ -106,12 +129,6 @@ export default function VehicleAllocationPage() {
       allocation,
     }));
   }, [currentAllocations]);
-
-  useEffect(() => {
-    setDraft(null);
-    setPendingDeletionConfirmation(null);
-    setWriteError(null);
-  }, [paperId]);
 
   const handleAllocationChange = (
     event: CellValueChangedEvent<VehicleAllocationRow>,
@@ -321,7 +338,7 @@ export default function VehicleAllocationPage() {
   };
 
   const handleSessionChange = (nextSession: DeliverySession) => {
-    setSession(nextSession);
+    onSessionChange(nextSession);
 
     // Clear local edits from the previous session.
     handleDiscard();

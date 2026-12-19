@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 
@@ -21,9 +22,12 @@ export class DayReportController {
 
   @Get()
   @Roles('EMPLOYEE')
-  async generateDayReport(@Query() query: DayReportQueryDto) {
+  async generateDayReport(
+    @Query() query: DayReportQueryDto,
+    @Req() req: { user: { role: string } },
+  ) {
     const date = parseStrictDate(query.date);
     if (!date) throw new BadRequestException('Invalid date format');
-    return this.dayReportService.getDayReport(date);
+    return this.dayReportService.getDayReport(date, req.user.role);
   }
 }

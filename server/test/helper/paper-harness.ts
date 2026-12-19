@@ -330,10 +330,10 @@ function buildPp(ctx: OrdersCtx) {
   ) =>
     db.propagation_outbox.create({
       data: {
-        type: o.type ?? 'CLIENT_TRAYS_FORWARD',
+        type: (o.type ?? 'CLIENT_TRAYS_FORWARD') as never,
         paper_id: paperId,
         resume_from_id: o.resume ?? null,
-        status,
+        status: status as never,
         attempts: o.attempts ?? 0,
         last_error: o.error ?? null,
       },

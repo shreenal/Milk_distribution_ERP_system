@@ -17,7 +17,7 @@ export function useCreateProduct() {
       toast.add({
         type: "success",
         title: "Product created",
-        description: `"${product.code}" was added.`,
+        description: `"${product.name}" was added.`,
       });
 
       return Promise.all([

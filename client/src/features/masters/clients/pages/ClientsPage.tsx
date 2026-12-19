@@ -24,12 +24,10 @@ import {
   MasterPageState,
   MasterSearch,
 } from "../../shared/components";
+import { useMasterCrud } from "../../shared/hooks/useMasterCrud";
 
 export default function ClientsPage() {
   const [search, setSearch] = useState("");
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingClientId, setEditingClientId] = useState<number | null>(null);
-  const [clientToDelete, setClientToDelete] = useState<Client | null>(null);
   const [categoriesClientId, setCategoriesClientId] = useState<number | null>(
     null,
   );
@@ -70,14 +68,6 @@ export default function ClientsPage() {
 
   const clientList = clients ?? [];
 
-  const editingClient =
-    clientList.find((client) => client.id === editingClientId) ?? null;
-
-  // If the client being edited disappears (e.g. deleted elsewhere), close the
-  // dialog instead of silently switching it to "Add" mode.
-  const isModalVisible =
-    isModalOpen && (editingClientId === null || editingClient !== null);
-
   const isSubmitting = createClient.isPending || updateClient.isPending;
 
   const filteredClients = useMemo(() => {
@@ -101,83 +91,38 @@ export default function ClientsPage() {
     );
   }, [clientList, search]);
 
-  const handleAdd = () => {
-    setEditingClientId(null);
-    setIsModalOpen(true);
-  };
-
-  const handleEdit = (id: number) => {
-    setEditingClientId(id);
-    setIsModalOpen(true);
-  };
-
-  const closeModal = () => {
-    setIsModalOpen(false);
-    setEditingClientId(null);
-  };
-
-  const handleCloseModal = () => {
-    if (isSubmitting) {
-      return;
-    }
-
-    closeModal();
-  };
-
-  const handleSubmit = async (data: CreateClientRequest) => {
-    try {
-      if (editingClientId === null) {
-        await createClient.mutateAsync(data);
-      } else {
-        await updateClient.mutateAsync({ id: editingClientId, data });
-      }
-    } catch {
-      // The mutation hook already showed the error; keep the modal open so
-      // the user's input is not lost.
-      return;
-    }
-
-    closeModal();
-  };
-
   // Clicking the same client again closes its categories panel.
   const handleCategories = (id: number) => {
     setCategoriesClientId((current) => (current === id ? null : id));
   };
 
-  const handleDelete = (id: number) => {
-    setClientToDelete(clientList.find((client) => client.id === id) ?? null);
-  };
-
-  const handleConfirmDelete = async () => {
-    if (!clientToDelete) {
-      return;
-    }
-
-    try {
-      await deleteClient.mutateAsync(clientToDelete.id);
-
-      if (categoriesClientId === clientToDelete.id) {
-        setCategoriesClientId(null);
-      }
-    } catch {
-      // Error toast is shown by the mutation hook.
-    } finally {
-      setClientToDelete(null);
-    }
-  };
+  const {
+    editingItem,
+    isModalVisible,
+    itemToDelete,
+    handleAdd,
+    handleEdit,
+    handleSubmit,
+    handleCloseModal,
+    handleDelete,
+    handleConfirmDelete,
+    cancelDelete,
+  } = useMasterCrud<Client, CreateClientRequest>({
+    items: clientList,
+    create: (data) => createClient.mutateAsync(data),
+    update: (id, data) => updateClient.mutateAsync({ id, data }),
+    remove: (id) => deleteClient.mutateAsync(id),
+    isSubmitting,
+    // The deleted client's categories panel must close with it.
+    onDeleted: (id) =>
+      setCategoriesClientId((current) => (current === id ? null : current)),
+  });
 
   return (
     <div className="space-y-6 p-6">
       <MasterPageHeader
         title="Clients"
         description="Manage client master records."
-        // action={
-        //   <Button onClick={handleAdd}>
-        //     <Plus className="mr-2 size-4" />
-        //     Add Client
-        //   </Button>
-        // }
         action={<MasterAddButton label="Add Client" onClick={handleAdd} />}
       />
 
@@ -186,26 +131,6 @@ export default function ClientsPage() {
         onChange={setSearch}
         placeholder="Search clients..."
       />
-
-      {/* {isLoading ? (
-        <div className="p-6 text-center text-muted-foreground">
-          Loading clients...
-        </div>
-      ) : isError && !clients ? (
-        <div className="space-y-3 p-6 text-center">
-          <p className="text-destructive">
-            {getApiErrorMessage(error, "Failed to load clients.")}
-          </p>
-
-          <Button
-            variant="outline"
-            onClick={() => refetch()}
-            disabled={isFetching}
-          >
-            Retry
-          </Button>
-        </div>
-      ) : ( */}
       <MasterPageState
         isLoading={isLoading}
         isError={isError && !clients}
@@ -245,7 +170,7 @@ export default function ClientsPage() {
 
       <ClientModal
         open={isModalVisible}
-        client={editingClient}
+        client={editingItem}
         groups={groups}
         distributors={distributors}
         isSubmitting={isSubmitting}
@@ -254,12 +179,12 @@ export default function ClientsPage() {
       />
 
       <MasterConfirmDialog
-        open={clientToDelete !== null}
+        open={itemToDelete !== null}
         title="Delete client"
-        description={`Delete "${clientToDelete?.name ?? ""}"? This cannot be undone. A client that already has orders, collections or tray history cannot be deleted; mark it inactive instead.`}
+        description={`Delete "${itemToDelete?.name ?? ""}"? This cannot be undone. A client that already has orders, collections or tray history cannot be deleted; mark it inactive instead.`}
         isPending={deleteClient.isPending}
         onConfirm={handleConfirmDelete}
-        onCancel={() => setClientToDelete(null)}
+        onCancel={cancelDelete}
       />
     </div>
   );

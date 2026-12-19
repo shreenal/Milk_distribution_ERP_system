@@ -96,3 +96,29 @@ Nest is an MIT-licensed open source project. It can grow thanks to the sponsors 
 ## License
 
 Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+
+## Configuration and security notes (Decision Register, 2026-12-15)
+
+- `ENABLE_SWAGGER=true` turns Swagger on at `/api/docs`. It is off by default in
+  every environment (C1).
+- `REFRESH_COOKIE_SECURE` defaults to `true`. The web app and API must be on the
+  same site for the `SameSite=lax` cookie to be sent (C1, C2).
+- `TRUST_PROXY_HOPS` defaults to `0`. Set it to the exact number of reverse
+  proxies so `req.ip` is resolved correctly (B1). **Deployment requirement
+  (F-15):** production behind a reverse proxy must set `TRUST_PROXY_HOPS` to the
+  exact hop count. If it stays `0` behind a proxy, every client shares the
+  proxy IP for throttling and logs. The application code and default are
+  intentionally unchanged until the deployment topology is confirmed; document
+  the exact hop count for each environment before go-live.
+- `GET /api/health/ready` checks only the database and returns
+  `{ status: 'ready' }` or 503 `{ status: 'not_ready', requestId }` (the error
+  filter adds `requestId`).
+- `GET /api` is removed. Roles are fixed to `ADMIN` and `EMPLOYEE`; role write
+  routes are removed, user create/update accept only those two roles, and the
+  migration moves users on other roles to `EMPLOYEE`.
+- `GET /api/products` accepts `page`, `pageSize` and `search` and returns
+  `{ items, total, page, pageSize }`. Search matches name, code, HSN code, brand,
+  product group, product type and packaging type names.
+- Client adjustments are ADMIN-only at `/api/client-adjustments` (E1).
+- The retention job runs daily at 03:00 and deletes expired/revoked refresh
+  tokens older than 30 days and DONE outbox rows older than 90 days (F3).

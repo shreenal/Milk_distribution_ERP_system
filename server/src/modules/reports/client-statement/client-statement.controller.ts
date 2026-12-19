@@ -4,6 +4,7 @@ import {
   Param,
   BadRequestException,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 
@@ -28,6 +29,7 @@ export class ClientStatementController {
   async generateStatement(
     @Param('clientId', ParseIdPipe) clientId: number,
     @Query() query: ClientStatementQueryDto,
+    @Req() req: { user: { role: string } },
   ) {
     const from = parseStrictDate(query.from);
     const to = parseStrictDate(query.to);
@@ -38,6 +40,7 @@ export class ClientStatementController {
       query.category,
       from,
       to,
+      req.user.role,
     );
   }
 }

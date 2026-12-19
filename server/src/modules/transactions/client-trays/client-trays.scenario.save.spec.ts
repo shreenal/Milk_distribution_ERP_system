@@ -168,7 +168,7 @@ describe('Client Trays save', () => {
       });
     });
 
-    it('T-37 returned 2001, -1, 7.5, "5", null, omitted → 400, nothing saved', async () => {
+    it('T-37 returned 2001, -1, 7.5, "5", omitted → 400, nothing saved; null saves 0', async () => {
       const s = await submittedWithTrays(ctx, { qty: 5 });
       const [c] = s.clients;
       const bad: Record<string, unknown> = {
@@ -176,7 +176,6 @@ describe('Client Trays save', () => {
         '-1': ret(c.id, tt(ctx), -1),
         '7.5': ret(c.id, tt(ctx), 7.5),
         '"5"': ret(c.id, tt(ctx), '5'),
-        null: ret(c.id, tt(ctx), null),
         omitted: { clientId: c.id, trayTypeId: tt(ctx), category: 'MILK' },
       };
       for (const [label, entry] of Object.entries(bad)) {
@@ -186,6 +185,13 @@ describe('Client Trays save', () => {
         ).toBe(400);
       }
       expect(await trayToken(ctx, s.sheet.sheetId)).toBeNull();
+      expect((await stored(s.sheet.sheetId))[0].trays_returned).toBe(0);
+      const nullSave = await api.save(
+        s.sheet.sheetId,
+        [ret(c.id, tt(ctx), null)],
+        null,
+      );
+      expect(nullSave.status, body(nullSave)).toBe(200);
       expect((await stored(s.sheet.sheetId))[0].trays_returned).toBe(0);
     });
 
@@ -754,11 +760,15 @@ describe('Client Trays save', () => {
       });
     });
 
-    it('T-144 stored return null (legacy), save sends 0 → counts as a change: becomes 0, token advances', async () => {
+    it('T-144 stored return 1, save sends 0 → counts as a change: becomes 0, token advances', async () => {
       const s = await submittedWithTrays(ctx);
+      const [before] = await stored(s.sheet.sheetId);
       await ctx.db.client_tray_transaction.updateMany({
         where: { order_sheet_id: s.sheet.sheetId },
-        data: { trays_returned: null },
+        data: {
+          trays_returned: 1,
+          closing_balance: before.opening_balance + before.trays_taken - 1,
+        },
       });
       const res = await api.save(
         s.sheet.sheetId,

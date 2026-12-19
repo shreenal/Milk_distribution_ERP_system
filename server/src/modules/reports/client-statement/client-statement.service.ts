@@ -75,10 +75,11 @@ export class ClientStatementService {
     category: SupplyCategory,
     from: Date,
     to: Date,
+    role = 'EMPLOYEE',
   ): Promise<ClientStatementReport> {
     return runReadSnapshot(
       this.prisma,
-      (tx) => this.buildStatement(clientId, category, from, to, tx),
+      (tx) => this.buildStatement(clientId, category, from, to, tx, role),
       { timeoutMs: PAPER_TRANSACTION_TIMEOUT_MS },
     );
   }
@@ -89,6 +90,7 @@ export class ClientStatementService {
     from: Date,
     to: Date,
     db: PrismaOrTransaction,
+    role: string,
   ): Promise<ClientStatementReport> {
     if (from > to) {
       throw new BadRequestException('From date cannot be greater than to date');
@@ -103,52 +105,96 @@ export class ClientStatementService {
       throw new NotFoundException('Client not found');
     }
 
-    const [sales, collections, previousSales, previousCollections, reopened] =
-      await Promise.all([
-        this.clientStatementRepository.findFinalizedClientSales(
-          clientId,
-          category,
-          from,
-          to,
-          db,
-        ),
-
-        this.clientStatementRepository.findFinalizedClientCollections(
-          clientId,
-          category,
-          from,
-          to,
-          db,
-        ),
-
-        this.clientStatementRepository.sumFinalizedClientSalesBefore(
-          clientId,
-          category,
-          from,
-          db,
-        ),
-
-        this.clientStatementRepository.sumFinalizedClientCollectionsBefore(
-          clientId,
-          category,
-          from,
-          db,
-        ),
-
-        this.clientStatementRepository.findReopenedSaleDates(to, db),
-      ]);
-
-    const openingOutstanding = this.calculateOutstanding(
+    const [
+      sales,
+      collections,
       previousSales,
       previousCollections,
+      reopened,
+      adjustmentsBefore,
+      adjustmentsInRange,
+    ] = await Promise.all([
+      this.clientStatementRepository.findFinalizedClientSales(
+        clientId,
+        category,
+        from,
+        to,
+        db,
+      ),
+
+      this.clientStatementRepository.findFinalizedClientCollections(
+        clientId,
+        category,
+        from,
+        to,
+        db,
+      ),
+
+      this.clientStatementRepository.sumFinalizedClientSalesBefore(
+        clientId,
+        category,
+        from,
+        db,
+      ),
+
+      this.clientStatementRepository.sumFinalizedClientCollectionsBefore(
+        clientId,
+        category,
+        from,
+        db,
+      ),
+
+      this.clientStatementRepository.findReopenedSaleDates(to, db),
+
+      this.clientStatementRepository.sumClientAdjustmentsBefore(
+        clientId,
+        category,
+        from,
+        db,
+      ),
+
+      this.clientStatementRepository.findClientAdjustmentsInRange(
+        clientId,
+        category,
+        from,
+        to,
+        db,
+      ),
+    ]);
+
+    // B6: online and bank collections are hidden from non-ADMIN callers.
+    // Every derived value (totalPaid, dayBalance, outstanding) uses visible
+    // fields only, so the hidden amounts cannot be worked out from the totals.
+    const hideOnlineBank = role !== 'ADMIN';
+
+    // E1: adjustments dated before the range change the opening outstanding.
+    const openingOutstanding = this.round(
+      this.calculateOutstanding(
+        previousSales,
+        previousCollections,
+        hideOnlineBank,
+      ) + Number(adjustmentsBefore ?? 0),
     );
+
+    const adjustmentsByDate = new Map<string, number>();
+    for (const adjustment of adjustmentsInRange) {
+      const key = this.toDateKey(adjustment.effective_date);
+      adjustmentsByDate.set(
+        key,
+        (adjustmentsByDate.get(key) ?? 0) + Number(adjustment.amount),
+      );
+    }
 
     const products = this.getProducts(sales);
 
     const salesByDate = this.groupSalesByDate(sales);
     const collectionsByDate = this.groupCollectionsByDate(collections);
 
-    const dates = this.getReportDates(salesByDate, collectionsByDate);
+    const dates = this.getReportDates(
+      salesByDate,
+      collectionsByDate,
+      adjustmentsByDate,
+    );
 
     let outstanding = openingOutstanding;
 
@@ -159,31 +205,50 @@ export class ClientStatementService {
       const productQuantities = this.calculateProductQuantities(daySales);
 
       const bill = this.calculateBill(daySales);
+      const adjustment = this.round(adjustmentsByDate.get(date) ?? 0);
 
-      const cash = this.sumCollections(dayCollections, 'cash_collection');
+      const cash = this.sumCollections(
+        dayCollections,
+        'cash_collection',
+        hideOnlineBank,
+      );
 
       const officeCashCollection = this.sumCollections(
         dayCollections,
         'office_cash_collection',
       );
 
-      const cheque = this.sumCollections(dayCollections, 'cheque_collection');
+      const cheque = this.sumCollections(
+        dayCollections,
+        'cheque_collection',
+        hideOnlineBank,
+      );
 
-      const online = this.sumCollections(dayCollections, 'online_collection');
+      const online = this.sumCollections(
+        dayCollections,
+        'online_collection',
+        hideOnlineBank,
+      );
 
-      const bankDeposit = this.sumCollections(dayCollections, 'bank_deposit');
+      const bankDeposit = this.sumCollections(
+        dayCollections,
+        'bank_deposit',
+        hideOnlineBank,
+      );
 
       const totalPaid =
         cash + officeCashCollection + cheque + online + bankDeposit;
 
       const dayBalance = bill - totalPaid;
 
-      outstanding += dayBalance;
+      // E1: an in-range adjustment is its own row amount and moves outstanding.
+      outstanding += dayBalance + adjustment;
 
       return {
         date,
         products: productQuantities,
         bill,
+        adjustment,
         cash,
         officeCashCollection,
         cheque,
@@ -224,9 +289,18 @@ export class ClientStatementService {
         ClientStatementRepository['sumFinalizedClientCollectionsBefore']
       >
     >,
+    hideOnlineBank = false,
   ): number {
-    const totalPaid = Object.values(paid).reduce<Decimal>(
-      (sum, value) => sum.plus(toDecimal(value)),
+    const totalPaid = Object.entries(paid).reduce<Decimal>(
+      (sum, [field, value]) => {
+        if (
+          hideOnlineBank &&
+          (field === 'online_collection' || field === 'bank_deposit')
+        ) {
+          return sum;
+        }
+        return sum.plus(toDecimal(value));
+      },
       new Decimal(0),
     );
     return toMoney(toDecimal(billed).minus(totalPaid));
@@ -291,9 +365,14 @@ export class ClientStatementService {
   private getReportDates(
     salesByDate: Map<string, ClientStatementSale[]>,
     collectionsByDate: Map<string, ClientStatementCollection[]>,
+    adjustmentsByDate: Map<string, number>,
   ): string[] {
     return Array.from(
-      new Set([...salesByDate.keys(), ...collectionsByDate.keys()]),
+      new Set([
+        ...salesByDate.keys(),
+        ...collectionsByDate.keys(),
+        ...adjustmentsByDate.keys(),
+      ]),
     ).sort();
   }
 
@@ -324,7 +403,14 @@ export class ClientStatementService {
       | 'cheque_collection'
       | 'online_collection'
       | 'bank_deposit',
+    hideOnlineBank = false,
   ): number {
+    if (
+      hideOnlineBank &&
+      (field === 'online_collection' || field === 'bank_deposit')
+    ) {
+      return 0;
+    }
     return this.round(
       collections.reduce(
         (sum, collection) => sum + Number(collection[field] ?? 0),
@@ -352,6 +438,10 @@ export class ClientStatementService {
       products: productQuantities,
 
       bill: this.round(rows.reduce((sum, row) => sum + row.bill, 0)),
+
+      adjustment: this.round(
+        rows.reduce((sum, row) => sum + row.adjustment, 0),
+      ),
 
       cash: this.round(rows.reduce((sum, row) => sum + row.cash, 0)),
 

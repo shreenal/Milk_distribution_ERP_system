@@ -67,21 +67,26 @@ export function DistributorProductPrioritiesSection({
 
   // Mirrors the backend unique constraints: one row per
   // (group, product, distributor) and per (group, product, priority).
-  // Only active rows are listed here; the backend still rejects clashes
-  // with inactive ones and the error toast explains it.
+  // Inactive rows stay visible and reactivable (F-11); only active rows block
+  // adding the same combination.
   const distributorAlreadyConfigured =
     groupId !== null &&
     distributorId !== null &&
     priorities.some(
       (item) =>
-        item.group_id === groupId && item.distributor_id === distributorId,
+        item.is_active &&
+        item.group_id === groupId &&
+        item.distributor_id === distributorId,
     );
 
   const priorityAlreadyConfigured =
     groupId !== null &&
     priority !== null &&
     priorities.some(
-      (item) => item.group_id === groupId && item.priority === priority,
+            (item) =>
+        item.is_active &&
+        item.group_id === groupId &&
+        item.priority === priority,
     );
 
   const isPriorityValid =
@@ -226,8 +231,7 @@ export function DistributorProductPrioritiesSection({
             </div>
 
             <p className="text-xs text-muted-foreground">
-              This priority is configured for {product.master_brand.name} ·{" "}
-              {product.master_product_group.name} · {product.code}.
+              This priority is configured for {product.name}.
             </p>
 
             {priority !== null && !isPriorityValid && (

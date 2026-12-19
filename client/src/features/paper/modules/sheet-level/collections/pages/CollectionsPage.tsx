@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { CellValueChangedEvent } from "ag-grid-community";
 
 import { usePaperContext } from "@/features/paper/context";
@@ -88,7 +88,15 @@ function collectEntries<TField extends AmountField>(
   return { entries, invalidClients };
 }
 
+// The editor is mounted under the sheet id, so edits belong to one sheet
+// without an effect that resets them after the fact.
 export default function CollectionsPage() {
+  const { selectedSheetId } = usePaperContext();
+
+  return <CollectionsSheet key={selectedSheetId ?? "none"} />;
+}
+
+function CollectionsSheet() {
   const { selectedSheetId } = usePaperContext();
   const isAdmin = useAuthStore((state) => state.user?.role === "ADMIN");
 
@@ -103,9 +111,6 @@ export default function CollectionsPage() {
   );
 
   // Edits belong to one sheet; never carry them over to another.
-  useEffect(() => {
-    setEditedRows({});
-  }, [selectedSheetId]);
 
   if (selectedSheetId === null) {
     return (

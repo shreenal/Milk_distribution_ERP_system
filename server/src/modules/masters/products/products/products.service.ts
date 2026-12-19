@@ -30,6 +30,7 @@ import { ProductConfigurationQueryDto } from './dto/product-configuration-query.
 import { SupplyCategory } from '../../../../generated/prisma/client.js';
 import { PrismaService } from '../../../../prisma/prisma.service.js';
 import { runSerializableTransaction } from '../../../../common/transactions/transaction-runner.js';
+import { recordChange } from '../../../../common/audit/change-audit.js';
 
 const LOCKED_PRODUCT_MESSAGE =
   'Group, type, packaging, size, unit and order unit cannot change once the product is used in orders, allocations or purchases. Create a new product and deactivate this one instead.';
@@ -46,8 +47,17 @@ export class ProductsService {
     private readonly productOrderUnitsRepository: ProductOrderUnitsRepository,
   ) {}
 
-  async findAll() {
-    return this.productsRepository.findAll();
+  // G4: server-side paging and search. Defaults to page 1, 50 rows.
+  async findAll(
+    query: { page?: number; pageSize?: number; search?: string } = {},
+  ) {
+    const page = query.page ?? 1;
+    const pageSize = Math.min(query.pageSize ?? 50, 200);
+    return this.productsRepository.findAllPaged({
+      page,
+      pageSize,
+      search: query.search,
+    });
   }
 
   async findActive() {
@@ -145,12 +155,27 @@ export class ProductsService {
       );
     }
 
+    const duplicateName = await this.productsRepository.findDuplicateName(
+      dto.brand_id,
+      dto.name,
+    );
+
+    if (duplicateName) {
+      throw new ConflictException(
+        'A product with this name already exists for the selected brand.',
+      );
+    }
+
     return this.productsRepository.createWithCode(dto, (id) =>
       this.generateProductCode(id),
     );
   }
 
-  async update(id: number, dto: UpdateProductDto) {
+  async update(
+    id: number,
+    dto: UpdateProductDto,
+    actorId: number | null = null,
+  ) {
     const existingProduct = await this.findById(id);
 
     if (
@@ -163,32 +188,9 @@ export class ProductsService {
     }
 
     // OD-10.6: once a product appears in any order, allocation, purchase or
-    // transfer, what it IS (group, type, packaging, size) can no longer change.
-    // The group decides the category, and every historical grid and statement
-    // is drawn from these fields.
-    // const structuralChange =
-    //   (dto.product_group_id !== undefined &&
-    //     dto.product_group_id !== existingProduct.product_group_id) ||
-    //   (dto.product_type_id !== undefined &&
-    //     dto.product_type_id !== existingProduct.product_type_id) ||
-    //   (dto.packaging_type_id !== undefined &&
-    //     dto.packaging_type_id !== existingProduct.packaging_type_id) ||
-    //   (dto.packaging_size !== undefined &&
-    //     !existingProduct.packaging_size.equals(dto.packaging_size)) ||
-    //   (dto.packaging_unit !== undefined &&
-    //     dto.packaging_unit !== existingProduct.packaging_unit);
-
-    // // OD-10.6 (amended): the order unit is part of what a used product is.
-    // // Allocation, purchase and transfer quantities are in that unit and carry
-    // // no unit snapshot of their own.
-    // const unitChange =
-    //   dto.product_order_unit_id !== undefined &&
-    //   dto.product_order_unit_id !== existingProduct.product_order_unit_id;
-    // const lockedChange = structuralChange || unitChange;
-
-    // if (lockedChange && (await this.productsRepository.countUsage(id)) > 0) {
-    //   throw new ConflictException(LOCKED_PRODUCT_MESSAGE);
-    // }
+    // transfer, what it IS (group, type, packaging, size, order unit) can no
+    // longer change. The check runs inside the transaction below through
+    // isLockedChange and countUsage.
 
     const brandId = dto.brand_id ?? existingProduct.brand_id;
 
@@ -296,10 +298,21 @@ export class ProductsService {
       );
     }
 
+    // The name is not structural, so a used product can be renamed. The label
+    // already frozen on old lines does not change (OD-10.4).
+    const duplicateName = await this.productsRepository.findDuplicateName(
+      brandId,
+      dto.name ?? existingProduct.name,
+      id,
+    );
+
+    if (duplicateName) {
+      throw new ConflictException(
+        'A product with this name already exists for the selected brand.',
+      );
+    }
+
     return runSerializableTransaction(this.prisma, async (tx) => {
-      // if (lockedChange && (await this.productsRepository.countUsage(id, tx)) > 0) {
-      //   throw new ConflictException(LOCKED_PRODUCT_MESSAGE);
-      // }
       // The decision is made on the row as it is NOW, not on the copy read
       // before the transaction. A stale form that sends yesterday's order unit
       // would otherwise look like "no change".
@@ -313,7 +326,38 @@ export class ProductsService {
       ) {
         throw new ConflictException(LOCKED_PRODUCT_MESSAGE);
       }
-      return this.productsRepository.update(id, dto, tx);
+      const updated = await this.productsRepository.update(id, dto, tx);
+
+      // D2: audit GST and order unit changes.
+      const changes: Record<string, unknown> = {};
+      if (
+        dto.gst_percentage !== undefined &&
+        !current.gst_percentage.equals(dto.gst_percentage)
+      ) {
+        changes.gstPercentage = {
+          from: Number(current.gst_percentage),
+          to: Number(dto.gst_percentage),
+        };
+      }
+      if (
+        dto.product_order_unit_id !== undefined &&
+        dto.product_order_unit_id !== current.product_order_unit_id
+      ) {
+        changes.productOrderUnitId = {
+          from: current.product_order_unit_id,
+          to: dto.product_order_unit_id,
+        };
+      }
+      if (Object.keys(changes).length > 0) {
+        await recordChange(tx, {
+          entity: 'master_product',
+          entityId: id,
+          action: 'PRODUCT_TERMS_CHANGED',
+          userId: actorId,
+          details: changes,
+        });
+      }
+      return updated;
     });
   }
 

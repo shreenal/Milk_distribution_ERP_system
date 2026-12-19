@@ -392,6 +392,8 @@ async function main() {
         await prisma.master_product.create({
             data: {
                 code: 'GOV-COW-500',
+                name: 'Govind Cow Milk Pouch 500ML',
+                hsn_code: '0401',
                 brand_id: govind.id,
                 product_group_id: pgMilk.id,
                 product_type_id: govindCowMilk.id,
@@ -409,6 +411,8 @@ async function main() {
         await prisma.master_product.create({
             data: {
                 code: 'GOV-COW-1000',
+                name: 'Govind Cow Milk Pouch 1000ML',
+                hsn_code: '0401',
                 brand_id: govind.id,
                 product_group_id: pgMilk.id,
                 product_type_id: govindCowMilk.id,
@@ -425,6 +429,8 @@ async function main() {
         await prisma.master_product.create({
             data: {
                 code: 'GOV-BUF-500',
+                name: 'Govind Buffalo Milk Pouch 500ML',
+                hsn_code: '0401',
                 brand_id: govind.id,
                 product_group_id: pgMilk.id,
                 product_type_id: govindBuffaloMilk.id,
@@ -441,6 +447,8 @@ async function main() {
         await prisma.master_product.create({
             data: {
                 code: 'GOV-CURD-CUP-200',
+                name: 'Govind Regular Curd Cup 200G',
+                hsn_code: '0403',
                 brand_id: govind.id,
                 product_group_id: pgCurd.id,
                 product_type_id: govindCurdRegular.id,
@@ -457,6 +465,8 @@ async function main() {
         await prisma.master_product.create({
             data: {
                 code: 'GOV-CURD-PCH-400',
+                name: 'Govind Regular Curd Pouch 400G',
+                hsn_code: '0403',
                 brand_id: govind.id,
                 product_group_id: pgCurd.id,
                 product_type_id: govindCurdRegular.id,
@@ -473,6 +483,8 @@ async function main() {
         await prisma.master_product.create({
             data: {
                 code: 'SHA-FC-500',
+                name: 'Shakti Full Cream Milk Pouch 500ML',
+                hsn_code: '0401',
                 brand_id: shakti.id,
                 product_group_id: pgMilk.id,
                 product_type_id: shaktiFullCream.id,
@@ -489,6 +501,8 @@ async function main() {
         await prisma.master_product.create({
             data: {
                 code: 'GOV-LASSI-PCH-200',
+                name: 'Govind Sweet Lassi Pouch 200ML',
+                hsn_code: '0403',
                 brand_id: govind.id,
                 product_group_id: pgLassi.id,
                 product_type_id: govindLassiSweet.id,
@@ -506,6 +520,8 @@ async function main() {
         await prisma.master_product.create({
             data: {
                 code: 'SHA-TONED-1000',
+                name: 'Shakti Toned Milk Pouch 1000ML',
+                hsn_code: '0401',
                 brand_id: shakti.id,
                 product_group_id: pgMilk.id,
                 product_type_id: shaktiToned.id,
@@ -523,6 +539,8 @@ async function main() {
         await prisma.master_product.create({
             data: {
                 code: 'SHA-TONED-500',
+                name: 'Shakti Toned Milk Pouch 500ML',
+                hsn_code: '0401',
                 brand_id: shakti.id,
                 product_group_id: pgMilk.id,
                 product_type_id: shaktiToned.id,
@@ -539,6 +557,8 @@ async function main() {
         await prisma.master_product.create({
             data: {
                 code: 'GOV-LASSI-BTL-200',
+                name: 'Govind Sweet Lassi Bottle 200ML',
+                hsn_code: '0403',
                 brand_id: govind.id,
                 product_group_id: pgLassi.id,
                 product_type_id: govindLassiSweet.id,

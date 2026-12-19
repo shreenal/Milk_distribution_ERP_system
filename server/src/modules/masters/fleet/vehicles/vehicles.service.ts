@@ -10,6 +10,7 @@ import { VehiclesRepository } from './vehicles.repository.js';
 import { PrismaService } from '../../../../prisma/prisma.service.js';
 import { PrismaOrTransaction } from '../../../../types/transaction.types.js';
 import { runSerializableTransaction } from '../../../../common/transactions/transaction-runner.js';
+import { recordChange } from '../../../../common/audit/change-audit.js';
 
 @Injectable()
 export class VehiclesService {
@@ -48,7 +49,11 @@ export class VehiclesService {
     return this.vehiclesRepository.create(dto);
   }
 
-  async update(id: number, dto: UpdateVehicleDto) {
+  async update(
+    id: number,
+    dto: UpdateVehicleDto,
+    actorId: number | null = null,
+  ) {
     // HI-1 / OD-10.12: guard and write in one transaction.
     return runSerializableTransaction(this.prisma, async (tx) => {
       const vehicle = await this.findById(id, tx);
@@ -77,7 +82,27 @@ export class VehiclesService {
         throw new ConflictException('Vehicle with this number already exists.');
       }
 
-      return this.vehiclesRepository.update(id, dto, tx);
+      const updated = await this.vehiclesRepository.update(id, dto, tx);
+      // D2: audit vehicle identity changes.
+      if (identityChange) {
+        await recordChange(tx, {
+          entity: 'master_vehicle',
+          entityId: id,
+          action: 'VEHICLE_IDENTITY_CHANGED',
+          userId: actorId,
+          details: {
+            vehicleNumber: {
+              from: vehicle.vehicle_number,
+              to: vehicleNumber,
+            },
+            vehicleName: {
+              from: vehicle.vehicle_name,
+              to: dto.vehicle_name ?? vehicle.vehicle_name,
+            },
+          },
+        });
+      }
+      return updated;
     });
   }
 

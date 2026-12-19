@@ -16,6 +16,7 @@ import { TrayCalculationService } from '../../../../common/calculators/tray-calc
 import { ProductTrayRule } from '../../../../types/tray.types.js';
 import { formatIsoDate } from '../../paper/paper-date.util.js';
 import { describeProduct } from '../../vehicle-allocation/vehicle-allocation.util.js';
+import { WorkflowStateService } from '../../workflow/workflow-state.service.js';
 
 export type ExistingItemMap = Awaited<
   ReturnType<OrdersRepository['findSheetItemsByProductBatch']>
@@ -35,6 +36,7 @@ export class BillingService {
     private readonly nightBillingService: NightBillingService,
     private readonly finalBillingService: FinalBillingService,
     private readonly trayCalculationService: TrayCalculationService,
+    private readonly workflowState: WorkflowStateService,
   ) {}
 
   async getTrayRulesOnce(tx: Prisma.TransactionClient) {
@@ -322,16 +324,17 @@ export class BillingService {
       );
     }
 
-    const isReopened = sheet!.order_paper.status === OrderPaperStatus.REOPENED;
-    // OD-9.6: original final pricing is also kept in NIGHT_SUBMITTED once a
-    // morning save has stored delivered quantities (this covers a paper that
-    // was reverted from MORNING_SUBMITTED). The first morning save still
-    // prices at live rates, because the flag is set only after it.
-    const morningEntrySaved =
-      sheet!.order_paper.status === OrderPaperStatus.NIGHT_SUBMITTED &&
-      sheet!.order_morning_entry_saved_at !== null;
+    // OD-9.6: original final pricing is kept in REOPENED, and in
+    // NIGHT_SUBMITTED once a morning save has stored delivered quantities
+    // (this covers a paper that was reverted from MORNING_SUBMITTED). The
+    // first morning save still prices at live rates, because the flag is set
+    // only after it.
+    const keepsStoredFinalPricing =
+      this.workflowState.keepsStoredFinalPricing(sheet!.order_paper.status) &&
+      (sheet!.order_morning_entry_saved_at !== null ||
+        this.workflowState.isReopened(sheet!.order_paper.status));
     const hasFrozenCommercials = (item: ExistingSheetItem) =>
-      (isReopened || morningEntrySaved) &&
+      keepsStoredFinalPricing &&
       item.final_selling_rate !== null &&
       item.final_gst_percentage !== null &&
       Number(item.delivered_qty ?? 0) > 0;
@@ -411,8 +414,7 @@ export class BillingService {
         // save, even though its delivered quantity was 0 and its rate is
         // re-resolved. Today's product GST is used only when the line has none.
         const keepsGst =
-          (isReopened || morningEntrySaved) &&
-          existingItem.final_gst_percentage !== null;
+          keepsStoredFinalPricing && existingItem.final_gst_percentage !== null;
         gstPercentage = keepsGst
           ? Number(existingItem.final_gst_percentage)
           : Number(existingItem.master_product.gst_percentage ?? 0);

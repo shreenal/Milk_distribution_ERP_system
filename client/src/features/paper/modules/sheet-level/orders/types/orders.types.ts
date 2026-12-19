@@ -139,6 +139,8 @@ export type OrderProductCategory = "MILK" | "NON_MILK";
 
 export type AvailableOrderProduct = {
   id: number;
+  name: string;
+  hsn_code: string | null;
   code: string | null;
   brand_id: number;
   product_group_id: number;

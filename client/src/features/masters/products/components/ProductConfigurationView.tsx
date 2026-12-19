@@ -44,6 +44,14 @@ export function ProductConfigurationView({
 
       <MasterSection title="Product Master Data">
         <div className="grid grid-cols-2 gap-4">
+          <MasterDetailField label="Product Name">
+            {configuration.name}
+          </MasterDetailField>
+
+          <MasterDetailField label="HSN Code" className="font-mono">
+            {configuration.hsn_code ?? "—"}
+          </MasterDetailField>
+
           <MasterDetailField label="Product Code" className="font-mono">
             {configuration.code}
           </MasterDetailField>

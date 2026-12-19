@@ -28,6 +28,8 @@ export default function ProductsTable({
   return (
     <MasterTable
       headers={[
+        { label: "Product Name" },
+        { label: "HSN Code" },
         { label: "Code" },
         { label: "Brand" },
         { label: "Product Group" },
@@ -49,6 +51,14 @@ export default function ProductsTable({
     >
       {products.map((product) => (
         <MasterTableRow key={product.id}>
+          <MasterTableCell className="font-medium">
+            {product.name}
+          </MasterTableCell>
+
+          <MasterTableCell className="font-mono whitespace-nowrap">
+            {product.hsn_code ?? "—"}
+          </MasterTableCell>
+
           <MasterTableCell className="font-mono whitespace-nowrap">
             {product.code}
           </MasterTableCell>
@@ -129,7 +139,7 @@ export default function ProductsTable({
           </MasterTableActions> */}
           <MasterTableActions
             entity="product"
-            name={product.code}
+            name={product.name}
             onEdit={() => onEdit(product.id)}
             onDelete={() => onDelete(product.id)}
             isDeleting={isDeleting}
@@ -138,7 +148,7 @@ export default function ProductsTable({
               variant="ghost"
               size="icon-sm"
               title="View configuration"
-              aria-label={`Configuration for ${product.code}`}
+              aria-label={`Configuration for ${product.name}`}
               onClick={() => onViewConfiguration(product.id)}
             >
               <Settings2 className="size-4" />

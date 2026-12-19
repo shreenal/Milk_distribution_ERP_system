@@ -55,7 +55,8 @@ export function TrayConfigurationSection({
   const updateTrayRule = useUpdateTrayRule(product.id);
   const deleteTrayRule = useDeleteTrayRule(product.id);
 
-  const activeRules = trayRules.filter((rule) => rule.is_active);
+  // F-11: inactive tray rules stay visible so they can be reviewed and reactivated.
+  const activeRules = trayRules;
 
   const handleCreate = async () => {
     if (!trayTypeId) {

@@ -1,6 +1,18 @@
 import { z } from "zod";
 
 export const createProductSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, "Product name is required")
+    .max(120, "Product name cannot exceed 120 characters"),
+
+  hsn_code: z
+    .string()
+    .trim()
+    .regex(/^[0-9]{4}([0-9]{2}){0,2}$/, "HSN code must be 4, 6 or 8 digits")
+    .optional()
+    .or(z.literal("")),
   brand_id: z.number().int().positive("Brand is required"),
 
   product_group_id: z.number().int().positive("Product group is required"),

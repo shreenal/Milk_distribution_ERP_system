@@ -31,6 +31,7 @@ export class BanksController {
   }
 
   @Get('active')
+  @Roles('EMPLOYEE', 'ADMIN')
   async findActive() {
     return this.banksService.findActive();
   }

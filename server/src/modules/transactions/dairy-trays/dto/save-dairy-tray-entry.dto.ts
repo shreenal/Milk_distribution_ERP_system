@@ -1,3 +1,4 @@
+import { Transform } from 'class-transformer';
 import { IsEnum, IsInt, Max, Min } from 'class-validator';
 import { DeliverySession } from '../../../../generated/prisma/client.js';
 import { MAX_RETURNED_TRAYS } from '../dairy-trays.constants.js';
@@ -17,7 +18,10 @@ export class SaveDairyTrayEntryDto {
   @IsEnum(DeliverySession)
   deliverySession!: DeliverySession;
 
-  // DT-4.1: whole number 0..2000. Null, blank and omitted are rejected.
+  // B8: blank or null means 0, the same as an explicit 0. Omitted still fails.
+  @Transform(({ value }: { value: unknown }) =>
+    value === '' || value === null ? 0 : value,
+  )
   @IsInt()
   @Min(0)
   @Max(MAX_RETURNED_TRAYS)

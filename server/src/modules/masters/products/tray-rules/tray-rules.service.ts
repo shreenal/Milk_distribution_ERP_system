@@ -64,10 +64,20 @@ export class TrayRulesService {
       );
 
       if (duplicate) {
+        if (!duplicate.is_active) {
+          // F-11: re-adding the same inactive rule reactivates it.
+          return this.withWarnings(
+            await this.trayRulesRepository.update(
+              duplicate.id,
+              { ...dto, is_active: true },
+              tx,
+            ),
+          );
+        }
         throw new ConflictException('Tray rule already exists.');
       }
 
-      return this.trayRulesRepository.create(dto, tx);
+      return this.withWarnings(await this.trayRulesRepository.create(dto, tx));
     });
   }
 
@@ -118,14 +128,55 @@ export class TrayRulesService {
         throw new ConflictException('Tray rule already exists.');
       }
 
-      return this.trayRulesRepository.update(id, dto, tx);
+      return this.withWarnings(
+        await this.trayRulesRepository.update(id, dto, tx),
+      );
     });
   }
 
   async delete(id: number) {
-    await this.findById(id);
+    return runSerializableTransaction(this.prisma, async (tx) => {
+      const existing = await this.trayRulesRepository.findById(id, tx);
+      if (!existing) throw new NotFoundException('Tray rule not found.');
 
-    return this.trayRulesRepository.delete(id);
+      // F-11: a rule that already matched order lines cannot be deleted;
+      // deactivate it instead so the history stays explainable.
+      const used = await this.trayRulesRepository.countMatchingOrderItems(
+        existing,
+        tx,
+      );
+      if (used > 0) {
+        throw new ConflictException(
+          'This tray rule matches order lines that exist, so it cannot be deleted. Deactivate it instead.',
+        );
+      }
+
+      return this.trayRulesRepository.delete(id, tx);
+    });
+  }
+
+  // F-11: a rule with any null scope field is a wildcard rule; surface that
+  // as a warning to the caller without blocking the save.
+  private withWarnings<T extends Record<string, unknown>>(
+    rule: T,
+  ): T & {
+    warnings?: string[];
+  } {
+    const wildcard =
+      rule.product_group_id == null ||
+      rule.product_type_id == null ||
+      rule.packaging_type_id == null;
+    if (!wildcard) return rule;
+    const scopes: string[] = [];
+    if (rule.product_group_id == null) scopes.push('all product groups');
+    if (rule.product_type_id == null) scopes.push('all product types');
+    if (rule.packaging_type_id == null) scopes.push('all packaging types');
+    return {
+      ...rule,
+      warnings: [
+        `This tray rule is a wildcard rule and applies to ${scopes.join(', ')}.`,
+      ],
+    };
   }
 
   private async validateReferences(

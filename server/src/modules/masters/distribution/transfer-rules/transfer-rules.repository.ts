@@ -1,8 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import {
-  OrderPaperStatus,
-  Prisma,
-} from '../../../../generated/prisma/client.js';
+import { Prisma } from '../../../../generated/prisma/client.js';
 
 import { PrismaService } from '../../../../prisma/prisma.service.js';
 
@@ -86,8 +83,8 @@ export class TransferRulesRepository {
     });
   }
 
-  // Delivered lines of unfinished papers that will need this pair at submit / finalize.
-  countOpenUsage(
+  // E6: delivered lines on papers of every status.
+  countUsage(
     supplierId: number,
     ownerId: number,
     db: PrismaOrTransaction = this.prisma,
@@ -97,9 +94,6 @@ export class TransferRulesRepository {
         supplier_distributor_id: supplierId,
         owner_distributor_id: ownerId,
         delivered_qty: { gt: 0 },
-        order_sheet: {
-          order_paper: { status: { not: OrderPaperStatus.FINALIZED } },
-        },
       },
     });
   }

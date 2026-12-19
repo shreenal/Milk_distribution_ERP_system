@@ -19,10 +19,17 @@ async function bootstrap() {
   );
 
   app.useBodyParser('json', { limit: '1mb' });
+  // B1: default 0 (direct connection). Set it to the exact number of proxies.
+  const trustProxyHops = Number(process.env.TRUST_PROXY_HOPS ?? 0);
   app
     .getHttpAdapter()
     .getInstance()
-    .set('trust proxy', Number(process.env.TRUST_PROXY_HOPS ?? 1));
+    .set(
+      'trust proxy',
+      Number.isInteger(trustProxyHops) && trustProxyHops >= 0
+        ? trustProxyHops
+        : 0,
+    );
   app.setGlobalPrefix('api');
 
   app.use(helmet());
@@ -54,11 +61,8 @@ async function bootstrap() {
     exposedHeaders: ['Retry-After', 'x-request-id'],
   });
 
-  // M-4: API docs are off in production unless explicitly enabled.
-  if (
-    process.env.NODE_ENV !== 'production' ||
-    process.env.ENABLE_SWAGGER === 'true'
-  ) {
+  // C1: API docs are off everywhere unless explicitly enabled.
+  if (process.env.ENABLE_SWAGGER === 'true') {
     const swaggerConfig = new DocumentBuilder()
       .setTitle('Milk Distribution API')
       .setDescription('API documentation for the Milk Distribution server')

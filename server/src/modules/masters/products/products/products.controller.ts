@@ -7,6 +7,7 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 
@@ -19,6 +20,7 @@ import { ProductsService } from './products.service.js';
 import { CreateProductDto } from './dto/create-product.dto.js';
 import { UpdateProductDto } from './dto/update-product.dto.js';
 import { ProductConfigurationQueryDto } from './dto/product-configuration-query.dto.js';
+import { ProductsQueryDto } from './dto/products-query.dto.js';
 
 @Controller('products')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -27,8 +29,8 @@ export class ProductsController {
   constructor(private readonly productsService: ProductsService) {}
 
   @Get()
-  findAll() {
-    return this.productsService.findAll();
+  findAll(@Query() query: ProductsQueryDto) {
+    return this.productsService.findAll(query);
   }
 
   @Get('active')
@@ -55,8 +57,12 @@ export class ProductsController {
   }
 
   @Patch(':id')
-  update(@Param('id', ParseIdPipe) id: number, @Body() dto: UpdateProductDto) {
-    return this.productsService.update(id, dto);
+  update(
+    @Param('id', ParseIdPipe) id: number,
+    @Body() dto: UpdateProductDto,
+    @Req() req: { user: { id: number } },
+  ) {
+    return this.productsService.update(id, dto, req.user.id);
   }
 
   @Delete(':id')

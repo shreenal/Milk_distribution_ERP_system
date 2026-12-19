@@ -12,6 +12,7 @@ import { DairiesRepository } from '../dairies/dairies.repository.js';
 import { PrismaService } from '../../../../prisma/prisma.service.js';
 import { PrismaOrTransaction } from '../../../../types/transaction.types.js';
 import { runSerializableTransaction } from '../../../../common/transactions/transaction-runner.js';
+import { recordChange } from '../../../../common/audit/change-audit.js';
 
 @Injectable()
 export class BrandsService {
@@ -55,7 +56,7 @@ export class BrandsService {
     return this.brandsRepository.create(dto);
   }
 
-  async update(id: number, dto: UpdateBrandDto) {
+  async update(id: number, dto: UpdateBrandDto, actorId: number | null = null) {
     return runSerializableTransaction(this.prisma, async (tx) => {
       const existing = await this.findById(id, tx);
 
@@ -97,7 +98,26 @@ export class BrandsService {
         }
       }
 
-      return this.brandsRepository.update(id, dto, tx);
+      const updated = await this.brandsRepository.update(id, dto, tx);
+      // D2: audit gatepass policy changes.
+      if (
+        dto.gatepass_date_policy !== undefined &&
+        dto.gatepass_date_policy !== existing.gatepass_date_policy
+      ) {
+        await recordChange(tx, {
+          entity: 'master_brand',
+          entityId: id,
+          action: 'BRAND_GATEPASS_POLICY_CHANGED',
+          userId: actorId,
+          details: {
+            gatepassDatePolicy: {
+              from: existing.gatepass_date_policy,
+              to: dto.gatepass_date_policy,
+            },
+          },
+        });
+      }
+      return updated;
     });
   }
 

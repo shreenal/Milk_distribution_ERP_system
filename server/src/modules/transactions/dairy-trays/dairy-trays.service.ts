@@ -5,7 +5,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { OrderPaperStatus, Prisma } from '../../../generated/prisma/client.js';
+import { Prisma } from '../../../generated/prisma/client.js';
 import { DairyTraysValidationService } from './services/dairy-trays-validation.service.js';
 import { DairyTraysLedgerService } from './services/dairy-trays-ledger.service.js';
 import { DairyTraysBuilder } from './dairy-trays.builder.js';
@@ -17,6 +17,7 @@ import { DairyTraysPropagationService } from './services/dairy-trays-propagation
 import { PrismaService } from '../../../prisma/prisma.service.js';
 import { TRANSACTION_CONFIG } from '../../../common/transactions/transaction.constants.js';
 import { runSerializableTransaction } from '../../../common/transactions/transaction-runner.js';
+import { recordChange } from '../../../common/audit/change-audit.js';
 import { optimisticConcurrency } from '../../../common/transactions/optimistic-concurrency.service.js';
 import { PropagationOutboxRepository } from '../propagation-queue/propagation-outbox.repository.js';
 import { PROPAGATION_OUTBOX_TYPES } from '../propagation-queue/propagation-queue.constants.js';
@@ -120,7 +121,7 @@ export class DairyTraysService {
   async saveDairyTrayEntries(
     paperId: number,
     dto: SaveDairyTrayEntriesDto,
-    options: { reconcileInactive?: boolean } = {},
+    options: { reconcileInactive?: boolean; actorId?: number | null } = {},
   ) {
     // Request-shape checks run before the transaction starts (DT-4.7).
     this.dairytraysValidationService.validateNoDuplicateEntries(dto.entries);
@@ -233,6 +234,22 @@ export class DairyTraysService {
           ),
           tx,
         );
+        // D1: every real save writes an audit row.
+        await recordChange(tx, {
+          entity: 'dairy_tray_paper',
+          entityId: dairyTrayPaper.id,
+          paperId: paper.id,
+          action: 'DAIRY_TRAYS_SAVED',
+          userId: options.actorId ?? null,
+          details: {
+            entries: dto.entries.map((e) => ({
+              vehicleId: e.vehicleId,
+              trayTypeId: e.trayTypeId,
+              deliverySession: e.deliverySession,
+              returned: e.returned,
+            })),
+          },
+        });
 
         // DT-10.2: on a reopened paper a changed closing balance must reach
         // later papers. Refuse the save if a later paper could no longer
@@ -244,7 +261,7 @@ export class DairyTraysService {
           tx,
         );
 
-        if (paper.status === OrderPaperStatus.REOPENED) {
+        if (this.workflowStateService.queuesCascadeOnCorrection(paper.status)) {
           await this.propagationOutboxRepository.enqueue(
             PROPAGATION_OUTBOX_TYPES.DAIRY_TRAYS_FORWARD,
             paper.id,
@@ -296,22 +313,26 @@ export class DairyTraysService {
       to,
     );
 
-    const operations = await this.prisma.$transaction(async (tx) => {
-      const queued: { paperId: number; operationId: number }[] = [];
+    // G-2: serializable so two concurrent admin calls cannot both create a
+    // PENDING row for the same paper.
+    const operations = await runSerializableTransaction(
+      this.prisma,
+      async (tx) => {
+        const queued: { paperId: number; operationId: number }[] = [];
 
-      for (const paper of papers) {
-        const row = await this.propagationOutboxRepository.enqueue(
-          PROPAGATION_OUTBOX_TYPES.DAIRY_TRAYS_FORWARD,
-          paper.id,
-          null,
-          tx,
-        );
+        for (const paper of papers) {
+          const row = await this.propagationOutboxRepository.enqueue(
+            PROPAGATION_OUTBOX_TYPES.DAIRY_TRAYS_FORWARD,
+            paper.id,
+            null,
+            tx,
+          );
+          queued.push({ paperId: paper.id, operationId: row.id });
+        }
 
-        queued.push({ paperId: paper.id, operationId: row.id });
-      }
-
-      return queued;
-    });
+        return queued;
+      },
+    );
 
     this.logger.log(
       `Dairy trays recalculation queued for ${operations.length} paper(s), ${fromDate} to ${toDate}`,

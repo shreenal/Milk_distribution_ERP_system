@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Global, Module } from '@nestjs/common';
 
 import { AuthController } from './auth.controller.js';
 
@@ -7,8 +7,6 @@ import { AuthService } from './auth.service.js';
 import { UsersModule } from '../../masters/administration/users/users.module.js';
 import { JwtModule } from '@nestjs/jwt';
 import type { SignOptions } from 'jsonwebtoken';
-import { JwtStrategy } from './jwt.strategy.js';
-import { PassportModule } from '@nestjs/passport';
 import { RolesGuard } from './roles.guard.js';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { RefreshTokenRepository } from './refresh-token.repository.js';
@@ -17,7 +15,6 @@ import { PrismaModule } from '../../../prisma/prisma.module.js';
 
 @Module({
   imports: [
-    PassportModule,
     UsersModule,
     PrismaModule,
 
@@ -41,10 +38,10 @@ import { PrismaModule } from '../../../prisma/prisma.module.js';
   providers: [
     AuthService,
     AuthCookieService,
-    JwtStrategy,
     RolesGuard,
     RefreshTokenRepository,
   ],
-  exports: [JwtModule],
+  exports: [JwtModule, UsersModule],
 })
+@Global()
 export class AuthModule {}

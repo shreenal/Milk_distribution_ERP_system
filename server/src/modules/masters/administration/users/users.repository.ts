@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 
 import { Prisma } from '../../../../generated/prisma/client.js';
 import { PrismaService } from '../../../../prisma/prisma.service.js';
@@ -79,11 +79,35 @@ export class UsersRepository {
     });
   }
 
+  private async updateInDb(
+    db: Prisma.TransactionClient | PrismaService,
+    id: number,
+    dto: UpdateUserDto,
+    revokeSessions: boolean,
+  ) {
+    const user = await db.users.update({
+      where: { id },
+      data: dto,
+      select: userSelect,
+    });
+    if (revokeSessions) {
+      await db.refresh_token.updateMany({
+        where: { user_id: id, revoked_at: null },
+        data: { revoked_at: new Date() },
+      });
+    }
+    return user;
+  }
+
   update(
     id: number,
     dto: UpdateUserDto,
     options: { revokeSessions?: boolean } = {},
+    db?: Prisma.TransactionClient,
   ) {
+    if (db) {
+      return this.updateInDb(db, id, dto, !!options.revokeSessions);
+    }
     if (!options.revokeSessions) {
       return this.prisma.users.update({
         where: { id },
@@ -92,24 +116,45 @@ export class UsersRepository {
       });
     }
 
-    return this.prisma.$transaction(async (tx) => {
-      const user = await tx.users.update({
-        where: { id },
-        data: dto,
-        select: userSelect,
-      });
-      await tx.refresh_token.updateMany({
-        where: { user_id: id, revoked_at: null },
-        data: { revoked_at: new Date() },
-      });
-      return user;
+    return this.prisma.$transaction((tx) => this.updateInDb(tx, id, dto, true));
+  }
+
+  delete(
+    id: number,
+    db: Prisma.TransactionClient | PrismaService = this.prisma,
+  ) {
+    return db.users.delete({
+      where: { id },
+      select: userSelect,
     });
   }
 
-  delete(id: number) {
-    return this.prisma.users.delete({
-      where: { id },
-      select: userSelect,
+  // C5: lock the active admin rows before counting, so two concurrent
+  // demotions or deactivations cannot both pass the last-admin check.
+  async withActiveAdminLock<T>(
+    excludeUserId: number,
+    work: (tx: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT id FROM users
+        WHERE is_active = true
+          AND role_id IN (SELECT id FROM roles WHERE name = 'ADMIN')
+        ORDER BY id
+        FOR UPDATE`;
+      const others = await tx.users.count({
+        where: {
+          id: { not: excludeUserId },
+          is_active: true,
+          role: { name: 'ADMIN' },
+        },
+      });
+      if (others === 0) {
+        throw new ConflictException(
+          'This is the last active administrator. Create or activate another administrator first.',
+        );
+      }
+      return work(tx);
     });
   }
 
@@ -130,6 +175,7 @@ export class UsersRepository {
       this.prisma.paper_audit_log.count({ where: { user_id: id } }),
       this.prisma.purchase_paper.count({ where: { signed_off_by: id } }),
       this.prisma.paper_void_log.count({ where: { user_id: id } }),
+      this.prisma.change_audit_log.count({ where: { user_id: id } }),
     ]);
     return counts.some((n) => n > 0);
   }

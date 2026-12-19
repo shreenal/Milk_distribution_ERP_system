@@ -162,7 +162,7 @@ export class CashSettlementValidationService {
     db: PrismaOrTransaction,
   ): Promise<void> {
     const paper = await this.getCashSettlementPaper(paperId, db);
-    if (paper.status !== OrderPaperStatus.REOPENED) return;
+    if (!this.workflowStateService.isReopened(paper.status)) return;
 
     const details = this.findRouteMismatches(paper);
 
@@ -341,13 +341,20 @@ export class CashSettlementValidationService {
     const uniqueIds = unique(sheetIds);
     const sheets = await db.order_sheet.findMany({
       where: { id: { in: uniqueIds }, order_paper_id: paperId },
-      select: { id: true },
+      select: { id: true, no_operation: true },
     });
     const validIds = new Set(sheets.map((s) => s.id));
     const invalid = uniqueIds.filter((id) => !validIds.has(id));
     if (invalid.length > 0) {
       throw new BadRequestException(
         `Sheet(s) ${invalid.join(', ')} do not belong to paper ${paperId}`,
+      );
+    }
+    // B10 / F-04: a hidden no-operation route rejects every Cash Settlement save.
+    const noOperation = sheets.filter((s) => s.no_operation).map((s) => s.id);
+    if (noOperation.length > 0) {
+      throw new BadRequestException(
+        `Sheet(s) ${noOperation.join(', ')} are marked as no-operation and cannot be changed`,
       );
     }
   }

@@ -29,7 +29,10 @@ export class AuthService {
   ) {}
 
   async login(username: string, password: string) {
-    const user = await this.authRepository.findByUsername(username);
+    // C10: usernames are stored lowercase.
+    const user = await this.authRepository.findByUsername(
+      username.trim().toLowerCase(),
+    );
 
     const isPasswordValid = await bcrypt.compare(
       password,
@@ -44,14 +47,19 @@ export class AuthService {
       throw new ForbiddenException('This account has been deactivated');
     }
 
-    const {
-      accessToken,
-      refreshToken,
-      user: sessionUser,
-    } = await this.issueTokenPair(user.id, user.username, user.role.name);
+    const pair = this.buildTokenPair(user.id, user.username, user.role.name);
+    await this.refreshTokenRepository.create(
+      user.id,
+      pair.tokenHash,
+      pair.expiresAt,
+    );
 
     // refreshTokenId is an internal DB id; clients do not need it.
-    return { accessToken, refreshToken, user: sessionUser };
+    return {
+      accessToken: pair.accessToken,
+      refreshToken: pair.refreshToken,
+      user: pair.user,
+    };
   }
 
   async refresh(refreshToken: string) {
@@ -89,15 +97,15 @@ export class AuthService {
       throw new UnauthorizedException('Invalid or expired refresh token');
     }
 
-    const newPair = await this.issueTokenPair(
-      user.id,
-      user.username,
-      user.role.name,
-    );
+    const newPair = this.buildTokenPair(user.id, user.username, user.role.name);
 
-    await this.refreshTokenRepository.setReplacedBy(
+    // STATE_MACHINES §8: new token + replaced_by in one transaction, through
+    // the repository. A crash cannot leave replaced_by null.
+    await this.refreshTokenRepository.rotate(
       stored.id,
-      newPair.refreshTokenId,
+      user.id,
+      newPair.tokenHash,
+      newPair.expiresAt,
     );
 
     return {
@@ -133,7 +141,7 @@ export class AuthService {
     };
   }
 
-  private async issueTokenPair(userId: number, username: string, role: string) {
+  private buildTokenPair(userId: number, username: string, role: string) {
     const payload = { sub: userId, username, role };
 
     const accessToken = this.jwtService.sign(payload, {
@@ -151,16 +159,11 @@ export class AuthService {
     const ttlDays = this.config.get<number>('REFRESH_TOKEN_TTL_DAYS', 7);
     const expiresAt = new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000);
 
-    const created = await this.refreshTokenRepository.create(
-      userId,
-      tokenHash,
-      expiresAt,
-    );
-
     return {
       accessToken,
       refreshToken,
-      refreshTokenId: created.id,
+      tokenHash,
+      expiresAt,
       user: { id: userId, username, role },
     };
   }

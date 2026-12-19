@@ -107,7 +107,7 @@ export const seedLedger = (
   v: {
     opening?: number;
     taken?: number;
-    returned?: number | null;
+    returned?: number;
     closing: number;
     category?: 'MILK' | 'NON_MILK';
   },
@@ -120,7 +120,7 @@ export const seedLedger = (
       category: (v.category ?? 'MILK') as never,
       opening_balance: v.opening ?? 0,
       trays_taken: v.taken ?? 0,
-      trays_returned: v.returned === undefined ? 0 : v.returned,
+      trays_returned: v.returned ?? 0,
       closing_balance: v.closing,
     },
   });

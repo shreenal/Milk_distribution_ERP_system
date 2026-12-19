@@ -14,6 +14,7 @@ import { DairyTraysPropagationService } from '../dairy-trays/services/dairy-tray
 import { DistributorTransferPropagationService } from '../distributor-transfer/services/distributor-transfer-propagation.service.js';
 
 import { OrderPaperStatus, Prisma } from '../../../generated/prisma/client.js';
+import { WorkflowStateService } from '../workflow/workflow-state.service.js';
 import { BUSINESS_DEPENDENCY_REGISTER } from './dependency-register.js';
 import { PropagationOutboxRepository } from '../propagation-queue/propagation-outbox.repository.js';
 import { PROPAGATION_OUTBOX_TYPES } from '../propagation-queue/propagation-queue.constants.js';
@@ -32,6 +33,7 @@ export class DependencyOrchestratorService {
     private readonly dairyTraysPropagationService: DairyTraysPropagationService,
     private readonly distributorTransferPropagationService: DistributorTransferPropagationService,
     private readonly propagationOutboxRepository: PropagationOutboxRepository,
+    private readonly workflowState: WorkflowStateService,
   ) {}
 
   async execute(
@@ -112,7 +114,10 @@ export class DependencyOrchestratorService {
 
     // The background cascade is queued only for a REOPENED paper; before
     // that, finalize queues the forward propagation (PA-8.7).
-    if (context.paperStatus === OrderPaperStatus.REOPENED) {
+    if (
+      context.paperStatus !== undefined &&
+      this.workflowState.queuesCascadeOnCorrection(context.paperStatus)
+    ) {
       await this.propagationOutboxRepository.enqueue(
         PROPAGATION_OUTBOX_TYPES.CLIENT_TRAYS_CASCADE_FROM_SHEET,
         context.paperId,

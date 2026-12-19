@@ -195,10 +195,10 @@ export class PaperValidationService {
   // has no line at all. A sheet that has lines is never exempt by the
   // deactivation rule, so recorded data is not left unchecked.
   //
-  // PA-7.5 / PA-17.3 (morning): the checks are about lines that exist. A sheet
-  // with no line at all is exempt when it is marked no-operation or its group
-  // is deactivated. A marked sheet that HAS lines (for example morning-created)
-  // is validated like any other.
+  // PA-7.5 / PA-17.3 (morning) and F-13: a no-operation sheet is excluded and
+  // read-only, so its historical lines are not validated at morning submit.
+  // An active-group sheet with no lines stays exempt when the group is
+  // deactivated; other sheets are validated as usual.
   // ---------------------------------------------------------------------
 
   private skipsNightOrdersCheck(sheet: PaperSheet): boolean {
@@ -210,8 +210,8 @@ export class PaperValidationService {
 
   private skipsMorningOrdersCheck(sheet: PaperSheet): boolean {
     return (
-      sheet._count.order_sheet_items === 0 &&
-      (sheet.no_operation || !sheet.master_group.is_active)
+      sheet.no_operation ||
+      (!sheet.master_group.is_active && sheet._count.order_sheet_items === 0)
     );
   }
 
@@ -320,14 +320,10 @@ export class PaperValidationService {
       );
     }
 
-    if (paper.status !== OrderPaperStatus.NIGHT_SUBMITTED) {
-      throw new BadRequestException(
-        ERROR_MESSAGES.INVALID_STATUS_TRANSITION(
-          paper.status,
-          OrderPaperStatus.MORNING_SUBMITTED,
-        ),
-      );
-    }
+    this.workflowState.validateTransition(
+      paper.status,
+      OrderPaperStatus.MORNING_SUBMITTED,
+    );
 
     const failures = await this.collectMorningFailures(paperId, db);
 
@@ -362,7 +358,7 @@ export class PaperValidationService {
       return null;
     }
 
-    if (previous.status !== OrderPaperStatus.FINALIZED) {
+    if (!this.workflowState.isFinalized(previous.status)) {
       return ERROR_MESSAGES.PREVIOUS_PAPER_NOT_FINALIZED(
         formatIsoDate(previous.sale_date),
         previous.status,
@@ -404,7 +400,7 @@ export class PaperValidationService {
   ): Promise<{ failures: PaperProblemItem[]; warnings: string[] }> {
     const failures: PaperProblemItem[] = [];
     const warnings: string[] = [];
-    const reopened = paper.status === OrderPaperStatus.REOPENED;
+    const reopened = this.workflowState.isReopened(paper.status);
 
     if (reopened) {
       await this.runCompletionValidations(paper.id, db, failures, {
@@ -484,17 +480,10 @@ export class PaperValidationService {
       throw new ConflictException(ERROR_MESSAGES.ALREADY_FINALIZED);
     }
 
-    if (
-      paper.status !== OrderPaperStatus.MORNING_SUBMITTED &&
-      paper.status !== OrderPaperStatus.REOPENED
-    ) {
-      throw new BadRequestException(
-        ERROR_MESSAGES.INVALID_STATUS_TRANSITION(
-          paper.status,
-          OrderPaperStatus.FINALIZED,
-        ),
-      );
-    }
+    this.workflowState.validateTransition(
+      paper.status,
+      OrderPaperStatus.FINALIZED,
+    );
 
     // Sequential processing: the previous business paper must be finalized
     // first, and its background tray propagation must not have failed.

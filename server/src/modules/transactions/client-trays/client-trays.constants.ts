@@ -23,6 +23,9 @@ export const CLIENT_TRAY_ERROR_MESSAGES = {
 
   TRAY_EDIT_NOT_ALLOWED: 'Tray cannot be edited in the current workflow state',
 
+  NO_OPERATION_SHEET:
+    'This route is marked as no-operation. Unmark it before editing.',
+
   CALCULATION_FAILED: 'Tray calculation failed',
 
   DUPLICATE_ENTRY: (

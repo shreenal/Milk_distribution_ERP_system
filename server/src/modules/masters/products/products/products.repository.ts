@@ -23,31 +23,65 @@ function rethrowIfDuplicate(e: unknown): never {
 export class ProductsRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  async findAll() {
-    return this.prisma.master_product.findMany({
-      include: {
-        master_brand: true,
-        master_product_group: true,
-        master_product_type: true,
-        master_packaging_type: true,
-        product_order_unit: { include: { order_unit_type: true } },
-      },
-      orderBy: [
-        {
-          master_brand: {
-            name: 'asc',
-          },
-        },
-        {
-          master_product_group: {
-            name: 'asc',
-          },
-        },
-        {
-          packaging_size: 'asc',
-        },
-      ],
-    });
+  // G4: paged and searched product list.
+  async findAllPaged(query: {
+    page: number;
+    pageSize: number;
+    search?: string;
+  }) {
+    const term = query.search?.trim();
+    const where = term
+      ? {
+          OR: [
+            { name: { contains: term, mode: 'insensitive' as const } },
+            { code: { contains: term, mode: 'insensitive' as const } },
+            { hsn_code: { contains: term, mode: 'insensitive' as const } },
+            {
+              master_brand: {
+                name: { contains: term, mode: 'insensitive' as const },
+              },
+            },
+            {
+              master_product_group: {
+                name: { contains: term, mode: 'insensitive' as const },
+              },
+            },
+            {
+              master_product_type: {
+                name: { contains: term, mode: 'insensitive' as const },
+              },
+            },
+            {
+              master_packaging_type: {
+                name: { contains: term, mode: 'insensitive' as const },
+              },
+            },
+          ],
+        }
+      : undefined;
+    const include = {
+      master_brand: true,
+      master_product_group: true,
+      master_product_type: true,
+      master_packaging_type: true,
+      product_order_unit: { include: { order_unit_type: true } },
+    } as const;
+    const orderBy = [
+      { master_brand: { name: 'asc' as const } },
+      { master_product_group: { name: 'asc' as const } },
+      { packaging_size: 'asc' as const },
+    ];
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.master_product.findMany({
+        where,
+        include,
+        orderBy,
+        skip: (query.page - 1) * query.pageSize,
+        take: query.pageSize,
+      }),
+      this.prisma.master_product.count({ where }),
+    ]);
+    return { items, total, page: query.page, pageSize: query.pageSize };
   }
 
   async findActive() {
@@ -110,6 +144,23 @@ export class ProductsRepository {
         packaging_size: packagingSize,
         packaging_unit: packagingUnit,
       },
+    });
+  }
+
+  // Names are unique per brand, case-insensitively (same rule as product types).
+  async findDuplicateName(
+    brandId: number,
+    name: string,
+    excludeId?: number,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.master_product.findFirst({
+      where: {
+        brand_id: brandId,
+        name: { equals: name, mode: 'insensitive' },
+        ...(excludeId === undefined ? {} : { id: { not: excludeId } }),
+      },
+      select: { id: true },
     });
   }
 
@@ -187,25 +238,16 @@ export class ProductsRepository {
         },
 
         product_links: {
-          where: {
-            is_active: true,
-          },
           include: {
             distributor: true,
 
             distributor_rates: {
-              where: {
-                is_active: true,
-              },
               orderBy: {
                 effective_from: 'desc',
               },
             },
 
             client_rates: {
-              where: {
-                is_active: true,
-              },
               include: {
                 master_client: true,
               },
@@ -226,8 +268,6 @@ export class ProductsRepository {
       await Promise.all([
         this.prisma.product_tray_rule.findMany({
           where: {
-            is_active: true,
-
             OR: [
               {
                 brand_id: null,
@@ -275,7 +315,6 @@ export class ProductsRepository {
 
         this.prisma.distributor_procurement_rule.findMany({
           where: {
-            is_active: true,
             brand_id: product.brand_id,
             product_group_id: product.product_group_id,
             category: product.master_product_group.category,
@@ -295,7 +334,6 @@ export class ProductsRepository {
         this.prisma.distributor_product_priority.findMany({
           where: {
             product_id: product.id,
-            is_active: true,
           },
 
           include: {

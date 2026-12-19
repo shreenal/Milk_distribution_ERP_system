@@ -59,7 +59,7 @@ export class WorkflowStateService {
   }
 
   canEditMorningEntries(status: OrderPaperStatus): boolean {
-    return this.canEditModule(status, 'NIGHT_ENTRIES');
+    return this.canEditModule(status, 'MORNING_ENTRIES');
   }
 
   canEditNightCollections(status: OrderPaperStatus): boolean {
@@ -167,6 +167,50 @@ export class WorkflowStateService {
     return PAPER_STATUS_DESCRIPTOR[status].actions.canFinalize;
   }
 
+  canMarkNoOperation(status: OrderPaperStatus): boolean {
+    return PAPER_STATUS_DESCRIPTOR[status].actions.canMarkNoOperation;
+  }
+
+  canRevertMorning(status: OrderPaperStatus): boolean {
+    return PAPER_STATUS_DESCRIPTOR[status].actions.canRevertMorning;
+  }
+
+  allowsDraftStructuralEdits(status: OrderPaperStatus): boolean {
+    return PAPER_STATUS_DESCRIPTOR[status].rules.draftOnlyStructuralEdits;
+  }
+
+  allowsAdminRepricing(status: OrderPaperStatus): boolean {
+    return PAPER_STATUS_DESCRIPTOR[status].rules.allowsAdminRepricing;
+  }
+
+  allowsNewLinesOnMorningSave(status: OrderPaperStatus): boolean {
+    return PAPER_STATUS_DESCRIPTOR[status].rules.allowsNewLinesOnMorningSave;
+  }
+
+  keepsStoredFinalPricing(status: OrderPaperStatus): boolean {
+    return PAPER_STATUS_DESCRIPTOR[status].rules.keepsStoredFinalPricing;
+  }
+
+  usesOrderedQtyUntilMorningSave(status: OrderPaperStatus): boolean {
+    return PAPER_STATUS_DESCRIPTOR[status].rules.usesOrderedQtyUntilMorningSave;
+  }
+
+  queuesCascadeOnCorrection(status: OrderPaperStatus): boolean {
+    return PAPER_STATUS_DESCRIPTOR[status].rules.queuesCascadeOnCorrection;
+  }
+
+  usesReconciliationSummary(status: OrderPaperStatus): boolean {
+    return PAPER_STATUS_DESCRIPTOR[status].rules.usesReconciliationSummary;
+  }
+
+  isFinalized(status: OrderPaperStatus): boolean {
+    return PAPER_STATUS_DESCRIPTOR[status].rules.isFinalized;
+  }
+
+  isReopened(status: OrderPaperStatus): boolean {
+    return PAPER_STATUS_DESCRIPTOR[status].rules.isReopened;
+  }
+
   // private canEditExecutionModule(
   //   status: OrderPaperStatus,
   //   session: DeliverySession,
@@ -201,10 +245,7 @@ export class WorkflowStateService {
     status: OrderPaperStatus,
     morningEntrySaved: boolean,
   ): boolean {
-    return (
-      status === OrderPaperStatus.DRAFT ||
-      (status === OrderPaperStatus.NIGHT_SUBMITTED && !morningEntrySaved)
-    );
+    return this.usesOrderedQtyUntilMorningSave(status) && !morningEntrySaved;
   }
 
   private canEditModule(

@@ -51,6 +51,7 @@ export class ClientStatementRepository {
         },
 
         order_sheet: {
+          no_operation: false,
           order_paper: {
             status: { in: STATEMENT_STATUSES },
             sale_date: {
@@ -100,6 +101,7 @@ export class ClientStatementRepository {
         },
 
         order_sheet: {
+          no_operation: false,
           order_paper: {
             status: { in: STATEMENT_STATUSES },
             sale_date: {
@@ -127,6 +129,7 @@ export class ClientStatementRepository {
         category,
 
         order_sheet: {
+          no_operation: false,
           order_paper: {
             status: { in: STATEMENT_STATUSES },
             sale_date: {
@@ -169,6 +172,7 @@ export class ClientStatementRepository {
         category,
 
         order_sheet: {
+          no_operation: false,
           order_paper: {
             status: { in: STATEMENT_STATUSES },
             sale_date: {
@@ -187,6 +191,41 @@ export class ClientStatementRepository {
       },
     });
     return result._sum;
+  }
+
+  // E1: signed adjustments before the range and inside it.
+  async sumClientAdjustmentsBefore(
+    clientId: number,
+    category: SupplyCategory,
+    beforeDate: Date,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    const result = await db.client_adjustment.aggregate({
+      where: {
+        client_id: clientId,
+        category,
+        effective_date: { lt: beforeDate },
+      },
+      _sum: { amount: true },
+    });
+    return result._sum.amount;
+  }
+
+  async findClientAdjustmentsInRange(
+    clientId: number,
+    category: SupplyCategory,
+    from: Date,
+    to: Date,
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    return db.client_adjustment.findMany({
+      where: {
+        client_id: clientId,
+        category,
+        effective_date: { gte: from, lte: to },
+      },
+      orderBy: { effective_date: 'asc' },
+    });
   }
 
   // Sale dates up to `to` that are currently REOPENED (their figures can still change).

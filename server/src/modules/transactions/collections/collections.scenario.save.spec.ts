@@ -68,7 +68,7 @@ describe('Collections save mechanics', () => {
       'night',
       'MILK',
       sheet.sheetId,
-      [entry('night', c1, 0), entry('night', c2)],
+      [entry('night', c1, 0), entry('night', c2, null)],
       null,
     );
     expect(res.status, body(res)).toBe(200);
@@ -142,7 +142,7 @@ describe('Collections save mechanics', () => {
     expect(r.updated_at.getTime()).toBeGreaterThan(before);
   });
 
-  it('S-64 morning row with only cashCollection 300 sets cheque to 0 (blank = 0 inside a submitted row)', async () => {
+  it('S-64 morning row with cashCollection 300 and blank chequeCollection: cheque is 0 (blank = 0); omitting cheque is 400 (B8)', async () => {
     const {
       sheet,
       clients: [c],
@@ -151,11 +151,19 @@ describe('Collections save mechanics', () => {
     const t = await ctx.col.seed('morning', 'MILK', sheet.sheetId, [
       entry('morning', c, 200, 50),
     ]);
-    const res = await ctx.col.save(
+    const missing = await ctx.col.save(
       'morning',
       'MILK',
       sheet.sheetId,
       [{ clientId: c.id, cashCollection: 300 }],
+      t,
+    );
+    expect(missing.status, body(missing)).toBe(400);
+    const res = await ctx.col.save(
+      'morning',
+      'MILK',
+      sheet.sheetId,
+      [{ clientId: c.id, cashCollection: 300, chequeCollection: null }],
       t,
     );
     expect(res.status, body(res)).toBe(200);

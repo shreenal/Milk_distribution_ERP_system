@@ -23,6 +23,7 @@ export function MasterSearch({
         value={value}
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
+        aria-label={placeholder}
         className="pl-9"
       />
     </div>

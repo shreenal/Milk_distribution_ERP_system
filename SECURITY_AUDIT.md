@@ -1,5 +1,14 @@
 # Security Audit — Milk Distribution (repository root)
 
+> **Historical record (2026-12-15).** This file describes the code on 2026-12-09.
+> Later changes supersede parts of it: C1 (Swagger only with
+> `ENABLE_SWAGGER=true`; refresh cookie Secure by default), C9a (`/health/ready`
+> checks only the database and returns only a status; no Redis client), C9b
+> (`GET /api` and `AppController` removed), C6 (roles fixed to `ADMIN` and
+> `EMPLOYEE`; role write routes removed), and G2 (`JwtStrategy` removed;
+> `JwtAuthGuard` re-reads the user). See `docs/DECISION_REGISTER_IMPLEMENTATION.md`
+> for current behavior.
+
 Date: 2026-12-09
 Scope: `server/` (NestJS API) and `client/` (React + Electron shell), whole repository.
 Source ref: commit `e90c1f8`, worktree dirty (many uncommitted edits).
@@ -37,11 +46,10 @@ two backend connections. This is availability pressure on shared services, not
 disclosure. The impact is small because the limit holds and the calls are
 cheap, so the severity is low.
 
-**Applied.** `health.controller.ts` now keeps one Redis client (created on
-first use, closed in `onModuleDestroy`) and ignores its `error` events so a down
-Redis cannot crash the process. The readiness route has
-`@Throttle({ default: { limit: 30, ttl: 60000 } })`. A down Redis still answers
-`degraded` instead of opening a new connection per call.
+**Applied on 2026-12-09, later superseded by C9a (2026-12-15).** The readiness
+route has `@Throttle({ default: { limit: 30, ttl: 60000 } })`. It now checks only
+the database with `SELECT 1` and keeps no Redis client. A down Redis does not
+affect it, and the 503 body is `{ status: 'not_ready', requestId }`.
 
 ### 2. Informational — the database export writes password and token hashes to a plain file
 
@@ -279,7 +287,6 @@ result here is from source reading.
 Read this as a partial, point-in-time review of one commit, not as proof that
 the application has no other defects.
 
-
 ---
 
 # Security Audit, run 3 — 2026-12-11 (re-audit)
@@ -376,8 +383,8 @@ which this review did not print). Smallest fix:
 
 ## Re-checked fixes from run 2 (still present)
 
-- `health.controller.ts:17-27,61-100` keeps one Redis client, ignores its
-  `error` event, closes it in `onModuleDestroy`, and limits `ready` to 30/min.
+- `health.controller.ts` limits `ready` to 30/min and checks only the database;
+  it no longer uses Redis (C9a).
 - `scripts/export-database.ts:14-27,205-214` prints `[redacted]` for
   `users.password` and `refresh_token.token_hash`.
 - `users.repository.ts:9-25` selects an explicit field list, so a password hash
@@ -389,8 +396,8 @@ which this review did not print). Smallest fix:
 
 ### Access
 
-- 40 of the 41 controllers declare `@UseGuards`; `HealthController` is public by
-  design. `AppController` is guarded too.
+- Every controller except `HealthController` (public by design) declares
+  `@UseGuards`. `AppController` was removed (C9b).
 - `RolesGuard` (`roles.guard.ts:26-31`) denies when `@Roles` metadata is absent,
   so a missing annotation fails closed. A role name outside the map gets
   `undefined` and is denied.
@@ -400,13 +407,14 @@ which this review did not print). Smallest fix:
   revert, void, audit, backfill and propagation retry/dismiss are `ADMIN`.
 - The paper backfill rule is checked in the service too
   (`paper.service.ts:254-283`), not only by the route role.
-- `PROTECTED_ROLE_NAMES` blocks a rename or delete of `ADMIN` and `EMPLOYEE`
-  (`roles.service.ts:12,52-64,68-76`). The last active administrator is protected
-  in `users.service.ts`.
+- Roles are fixed to `ADMIN` and `EMPLOYEE`; role write routes were removed and
+  users can be assigned only those two roles (C6). The last active administrator
+  is protected in `users.service.ts` with a locking transaction (C5).
 - `auth.service.ts:35-49` compares against a dummy bcrypt hash for unknown users,
   so login timing does not reveal a valid username.
-- `jwt.strategy.ts:38-55` reloads the user and the role from the database on
-  every request, so a deactivated user or a forged `role` claim has no effect.
+- `JwtAuthGuard` reloads the user and the role from the database on every
+  request (shared token verification with the throttler, G2), so a deactivated
+  user or a forged `role` claim has no effect. `JwtStrategy` was removed.
 - Refresh tokens are 64 random bytes, stored as SHA-256, rotated with an atomic
   claim, and a later re-use revokes the user's sessions
   (`auth.service.ts:60-118`, `refresh-token.repository.ts`).
@@ -462,8 +470,8 @@ which this review did not print). Smallest fix:
   run one API process or add shared storage.
 - Login has no per-account lockout. The 20/min IP limit and bcrypt cost 10 are
   the only bounds, so password spraying is quiet.
-- The readiness route is public and reports database and Redis state. That is
-  normal for a probe, but it does disclose service state to anyone.
+- The readiness route is public and now returns only `ready` or `not_ready`
+  (plus `requestId` on 503), so it discloses little service state (C9a).
 - Dependencies were not audited. `npm audit` needs registry access and was not
   run, so the supply chain is outside this review.
 - `client/electron-builder.json5` still holds template values and production
@@ -498,4 +506,3 @@ live server or browser was run.
 
 Treat this as a partial, point-in-time review of one dirty worktree, not proof
 that the application has no other defects.
-

@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  PayloadTooLargeException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -11,6 +12,7 @@ import {
   PAPER_TRANSACTION_TIMEOUT_MS,
   INT32_MAX,
   PAPER_LIST_MAX_PAGE,
+  PAPER_EXPORT_HARD_LIMIT,
   PAPER_PROBLEMS_LIST_LIMIT,
   PAPER_STUCK_LIST_LIMIT,
   PAPER_STUCK_MAX_DAYS,
@@ -167,7 +169,7 @@ export class PaperService {
     tx: Prisma.TransactionClient,
     actor: PaperActor,
   ): Promise<PaperWithSheets> {
-    if (paper.status !== OrderPaperStatus.DRAFT) {
+    if (!this.workflowState.allowsDraftStructuralEdits(paper.status)) {
       return paper;
     }
 
@@ -737,7 +739,7 @@ export class PaperService {
         throw new NotFoundException(ERROR_MESSAGES.PAPER_NOT_FOUND);
       }
 
-      if (current.status !== OrderPaperStatus.MORNING_SUBMITTED) {
+      if (!this.workflowState.canRevertMorning(current.status)) {
         throw new BadRequestException(
           ERROR_MESSAGES.REVERT_ONLY_MORNING_SUBMITTED(current.status),
         );
@@ -775,7 +777,7 @@ export class PaperService {
         throw new NotFoundException(ERROR_MESSAGES.PAPER_NOT_FOUND);
       }
 
-      if (paper.status !== OrderPaperStatus.DRAFT) {
+      if (!this.workflowState.canMarkNoOperation(paper.status)) {
         throw new BadRequestException(
           ERROR_MESSAGES.NO_OPERATION_ONLY_DRAFT(paper.status),
         );
@@ -799,6 +801,24 @@ export class PaperService {
       const toChange = paper.order_sheet.filter(
         (s) => requested.has(s.id) && s.no_operation !== dto.noOperation,
       );
+
+      // B10: a sheet with saved orders or collections cannot be marked.
+      if (dto.noOperation) {
+        const withData = new Set(
+          await this.paperRepository.findSheetIdsWithData(
+            toChange.map((s) => s.id),
+            tx,
+          ),
+        );
+        if (withData.size > 0) {
+          const routes = toChange
+            .filter((s) => withData.has(s.id))
+            .map((s) => s.master_group.name);
+          throw new ConflictException(
+            `These routes still have orders or collections data: ${routes.join(', ')}. Clear the data first, then mark them no-operation.`,
+          );
+        }
+      }
 
       const changed = await this.paperRepository.setSheetsNoOperation(
         paperId,
@@ -902,10 +922,13 @@ export class PaperService {
   }
 
   // PA-10.3 / PA-10.12
-  async listPropagationProblemsService(query: PropagationProblemsQueryDto) {
+  async listPropagationProblemsService(
+    query: PropagationProblemsQueryDto,
+    maxLimit: number = PAPER_PROBLEMS_LIST_LIMIT,
+  ) {
     const limit = this.applyLimit(
       parseQueryInt('limit', query.limit, INT32_MAX),
-      PAPER_PROBLEMS_LIST_LIMIT,
+      maxLimit,
     );
     const afterId = parseQueryInt('afterId', query.afterId, INT32_MAX);
     if (afterId !== undefined && afterId < 1) {
@@ -1034,7 +1057,15 @@ export class PaperService {
   async exportPropagationProblemsCsvService(
     query: PropagationProblemsQueryDto,
   ) {
-    const rows = await this.listPropagationProblemsService(query);
+    const rows = await this.listPropagationProblemsService(
+      query,
+      PAPER_EXPORT_HARD_LIMIT + 1,
+    );
+    if (rows.length > PAPER_EXPORT_HARD_LIMIT) {
+      throw new PayloadTooLargeException(
+        `This export has more than ${PAPER_EXPORT_HARD_LIMIT} rows. Narrow the filters and try again.`,
+      );
+    }
     return toCsv(
       [
         'id',
@@ -1124,7 +1155,19 @@ export class PaperService {
     paperId: number | null,
     query: GlobalAuditQueryDto,
   ) {
-    const rows = await this.getAuditLogService(paperId, query);
+    if (paperId !== null) await this.findPaperOrThrow(paperId);
+    const filters = this.parseAuditFilters(query, paperId === null);
+    const rows = await this.paperRepository.listAuditLog(
+      paperId,
+      { ...filters, limit: PAPER_EXPORT_HARD_LIMIT + 1 },
+      undefined,
+      PAPER_EXPORT_HARD_LIMIT + 1,
+    );
+    if (rows.length > PAPER_EXPORT_HARD_LIMIT) {
+      throw new PayloadTooLargeException(
+        `This export has more than ${PAPER_EXPORT_HARD_LIMIT} rows. Narrow the filters and try again.`,
+      );
+    }
     return toCsv(
       [
         'id',
@@ -1183,7 +1226,7 @@ export class PaperService {
     const sheetsAdded = await this.runPaperTransaction(async (tx) => {
       const paper = await this.paperRepository.findPaperById(paperId, tx);
       if (!paper) throw new NotFoundException(ERROR_MESSAGES.PAPER_NOT_FOUND);
-      if (paper.status !== OrderPaperStatus.DRAFT) {
+      if (!this.workflowState.allowsDraftStructuralEdits(paper.status)) {
         throw new BadRequestException(
           ERROR_MESSAGES.SYNC_ONLY_DRAFT(paper.status),
         );
@@ -1202,7 +1245,7 @@ export class PaperService {
     return this.runPaperTransaction(async (tx) => {
       const paper = await this.paperRepository.findPaperById(paperId, tx);
       if (!paper) throw new NotFoundException(ERROR_MESSAGES.PAPER_NOT_FOUND);
-      if (paper.status !== OrderPaperStatus.DRAFT) {
+      if (!this.workflowState.allowsDraftStructuralEdits(paper.status)) {
         throw new BadRequestException(
           ERROR_MESSAGES.VOID_ONLY_DRAFT(paper.status),
         );

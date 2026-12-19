@@ -332,7 +332,7 @@ export async function seedDairyLine(
   c: {
     opening?: number;
     taken?: number;
-    returned?: number | null;
+    returned?: number;
     session?: Session;
   },
 ) {

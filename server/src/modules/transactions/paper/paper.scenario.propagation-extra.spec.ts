@@ -144,13 +144,15 @@ describe('N-P2 relay dispatch by type', () => {
     );
   });
 
-  it('N-P2b a cascade row without a start sheet, and an unknown type: each attempt is counted with the reason, never dispatched', async () => {
+  it('N-P2b a cascade row without a start sheet: attempt is counted with the reason, never dispatched; an unknown outbox type is rejected by the Prisma enum', async () => {
     const s = await finalizedPaper();
+    await expect(
+      ctx.pp.seedOutbox(s.paperId, 'PENDING', {
+        type: 'BOGUS',
+      }),
+    ).rejects.toThrow();
     const noStart = await ctx.pp.seedOutbox(s.paperId, 'PENDING', {
       type: 'CLIENT_TRAYS_CASCADE_FROM_SHEET',
-    });
-    const unknown = await ctx.pp.seedOutbox(s.paperId, 'PENDING', {
-      type: 'BOGUS',
     });
     const q = fakeQueueSvc();
     await relayWith(q).relay();
@@ -161,13 +163,6 @@ describe('N-P2 relay dispatch by type', () => {
     });
     expect((await row(noStart.id)).last_error).toContain(
       'missing resume_from_id',
-    );
-    expect(await row(unknown.id)).toMatchObject({
-      status: 'PENDING',
-      attempts: 1,
-    });
-    expect((await row(unknown.id)).last_error).toContain(
-      'Unknown propagation outbox type',
     );
   });
 });

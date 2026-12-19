@@ -19,9 +19,9 @@ describe('AppController (e2e)', () => {
     await app.listen(0);
   });
 
-  it('/ (GET) requires authentication', async () => {
+  it('GET / is not a route (C9b removed GET /api)', async () => {
     const server = app.getHttpServer() as Server;
-    await request(server).get('/').expect(401);
+    await request(server).get('/').expect(404);
   });
 
   afterEach(async () => {

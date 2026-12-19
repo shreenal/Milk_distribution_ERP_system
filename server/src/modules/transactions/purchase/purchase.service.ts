@@ -297,32 +297,6 @@ export class PurchaseService {
     );
   }
 
-  // ---------------------------------------------------------------------
-  // Save (partial upsert + explicit deletes, PD-5 / PD-11)
-  // ---------------------------------------------------------------------
-
-  // private parseExpected(expected: string | null): Date | null {
-  //   return optimisticConcurrency.parseExpectedUpdatedAt(
-  //     expected,
-  //     MSG.INVALID_EXPECTED_UPDATED_AT,
-  //   );
-  // }
-
-  // /** PD-12: null matches only while no purchase paper exists; otherwise it must equal the token. */
-  // private assertTokenMatches(
-  //   existing: { updated_at: Date } | null,
-  //   expected: string | null,
-  // ) {
-  //   if (
-  //     !optimisticConcurrency.tokenMatches(
-  //       existing?.updated_at ?? null,
-  //       this.parseExpected(expected),
-  //     )
-  //   ) {
-  //     throw new ConflictException(STALE_DATA_MESSAGE);
-  //   }
-  // }
-
   async savePurchases(
     paperId: number,
     dto: SavePurchaseDto,
@@ -345,11 +319,9 @@ export class PurchaseService {
       throw new ForbiddenException(MSG.REEVALUATE_FORBIDDEN);
     }
 
-    // PD-39: null / blank / omitted quantity = no entry.
-    const explicit = dto.entries.filter(
-      (e): e is ExplicitPurchaseEntry =>
-        e.purchasedQty !== undefined && e.purchasedQty !== null,
-    );
+    // PD-39 / B8: omitted = no entry. A blank (null) on an already-saved entry
+    // becomes 0; a blank on a never-saved entry is left out of the payload.
+    const submitted = dto.entries.filter((e) => e.purchasedQty !== undefined);
 
     const outcome = await runSerializableTransaction(
       this.prisma,
@@ -382,6 +354,18 @@ export class PurchaseService {
               tx,
             )
           : [];
+
+        const existingKeySet = new Set(
+          existingEntries.map((e) => buildPurchaseKey(e)),
+        );
+        const explicit: ExplicitPurchaseEntry[] = submitted.flatMap((e) => {
+          if (e.purchasedQty === null || e.purchasedQty === undefined) {
+            return existingKeySet.has(buildPurchaseKey(e))
+              ? [{ ...e, purchasedQty: 0 } as ExplicitPurchaseEntry]
+              : [];
+          }
+          return [e as ExplicitPurchaseEntry];
+        });
 
         const requestedDeletes = dto.purgeAll
           ? existingEntries.map((e) => e.id)

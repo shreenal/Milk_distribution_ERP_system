@@ -22,6 +22,7 @@ export class ClientTraysRepository {
     return db.order_sheet.findMany({
       where: {
         order_paper_id: paperId,
+        no_operation: false,
       },
       select: {
         id: true,
@@ -232,6 +233,7 @@ export class ClientTraysRepository {
       JOIN order_sheet os ON os.id = ctt.order_sheet_id
       JOIN order_paper op ON op.id = os.order_paper_id
       WHERE os.group_id = ${groupId}
+        AND os.no_operation = false
         AND op.sale_date < ${saleDate}::date
       ORDER BY ctt.client_id, ctt.tray_type_id, ctt.category, op.sale_date DESC
     `);
@@ -335,6 +337,7 @@ export class ClientTraysRepository {
     return db.order_sheet.findMany({
       where: {
         group_id: groupId,
+        no_operation: false,
         order_paper: { sale_date: { gt: saleDate } },
       },
       orderBy: { order_paper: { sale_date: 'asc' } },
@@ -362,6 +365,7 @@ export class ClientTraysRepository {
     return db.order_sheet.findFirst({
       where: {
         group_id: groupId,
+        no_operation: false,
         order_paper: {
           sale_date: {
             gt: saleDate,

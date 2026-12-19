@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import {
   AllCommunityModule,
   ModuleRegistry,
@@ -49,6 +50,17 @@ const LEAF_HEADER =
 
 // Editable cells get a faint fill so the grid reads as a form.
 const EDITABLE_CELL = "bg-muted/30 hover:bg-muted/60";
+
+// Stable identities: AG Grid compares these props, so rebuilding them on
+// every render makes it re-render the whole grid.
+const DEFAULT_COL_DEF: ColDef<OrdersRow> = {
+  resizable: true,
+  sortable: false,
+  filter: false,
+};
+
+const getTotalRowStyle = (params: { node: { rowPinned?: string | null } }) =>
+  params.node.rowPinned ? { fontWeight: 600 } : undefined;
 
 const rupees = (value: unknown) =>
   value === null || value === undefined || value === ""
@@ -155,48 +167,60 @@ export function OrdersGrid({
   onCellValueChanged,
   onRemoveProduct,
 }: OrdersGridProps) {
-  const columnDefs: AnyColDef[] = [
-    {
-      headerName: "Client",
-      field: "clientName",
-      pinned: "left",
-      editable: false,
-      minWidth: 180,
-    },
+  const columnDefs = useMemo<AnyColDef[]>(
+    () => [
+      {
+        headerName: "Client",
+        field: "clientName",
+        pinned: "left",
+        editable: false,
+        minWidth: 180,
+      },
+      ...buildColumnDefs(
+        columns,
+        editable,
+        canRemoveProducts,
+        onRemoveProduct,
+        lockCellsWithoutLine,
+      ),
 
-    ...buildColumnDefs(
+      {
+        headerName: "Bill Amount",
+        field: "billAmount",
+        pinned: "right",
+        editable: false,
+        type: "numericColumn",
+        minWidth: 130,
+        valueFormatter: (params) => rupees(params.value),
+        // A column of identical zeros should not draw the eye.
+        cellClass: (params) =>
+          Number(params.value) === 0 ? "text-muted-foreground" : "",
+      },
+    ],
+    [
       columns,
       editable,
       canRemoveProducts,
       onRemoveProduct,
       lockCellsWithoutLine,
-    ),
+    ],
+  );
 
-    {
-      headerName: "Bill Amount",
-      field: "billAmount",
-      pinned: "right",
-      editable: false,
-      type: "numericColumn",
-      minWidth: 130,
-      valueFormatter: (params) => rupees(params.value),
-      // A column of identical zeros should not draw the eye.
-      cellClass: (params) =>
-        Number(params.value) === 0 ? "text-muted-foreground" : "",
-    },
-  ];
-
-  const totalRow: OrdersRow[] = totals
-    ? [
-        {
-          clientId: 0,
-          clientName: `Total (${totals.totalClients} ${
-            totals.totalClients === 1 ? "client" : "clients"
-          })`,
-          billAmount: totals.totalBillAmount,
-        },
-      ]
-    : [];
+  const totalRow = useMemo<OrdersRow[]>(
+    () =>
+      totals
+        ? [
+            {
+              clientId: 0,
+              clientName: `Total (${totals.totalClients} ${
+                totals.totalClients === 1 ? "client" : "clients"
+              })`,
+              billAmount: totals.totalBillAmount,
+            },
+          ]
+        : [],
+    [totals],
+  );
 
   return (
     <div className="ag-theme-quartz h-full w-full">
@@ -205,18 +229,12 @@ export function OrdersGrid({
           theme={themeQuartz}
           rowData={rows}
           pinnedBottomRowData={totalRow}
-          getRowStyle={(params) =>
-            params.node.rowPinned ? { fontWeight: 600 } : undefined
-          }
+          getRowStyle={getTotalRowStyle}
           columnDefs={columnDefs}
           domLayout="autoHeight"
           headerHeight={36}
           groupHeaderHeight={32}
-          defaultColDef={{
-            resizable: true,
-            sortable: false,
-            filter: false,
-          }}
+          defaultColDef={DEFAULT_COL_DEF}
           singleClickEdit
           stopEditingWhenCellsLoseFocus
           suppressMovableColumns

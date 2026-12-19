@@ -11,7 +11,6 @@ import { PurchaseCommercialService } from './purchase-commercial.service.js';
 import { WorkflowStateService } from '../../workflow/workflow-state.service.js';
 import { PrismaService } from '../../../../prisma/prisma.service.js';
 import { runSerializableTransaction } from '../../../../common/transactions/transaction-runner.js';
-import { OrderPaperStatus } from '../../../../generated/prisma/client.js';
 import {
   Decimal,
   toDecimal,
@@ -81,7 +80,7 @@ export class PurchaseAdminService {
       async (tx) => {
         const paper = await this.repository.findOrderPaperById(paperId, tx);
         if (!paper) throw new NotFoundException(MSG.ORDER_PAPER_NOT_FOUND);
-        if (paper.status !== OrderPaperStatus.REOPENED) {
+        if (!this.workflowState.allowsAdminRepricing(paper.status)) {
           throw new BadRequestException(MSG.RECALC_ONLY_REOPENED);
         }
 

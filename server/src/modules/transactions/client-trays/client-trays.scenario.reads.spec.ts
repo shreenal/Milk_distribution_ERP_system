@@ -172,12 +172,8 @@ describe('Client Trays sheet view', () => {
     expect(rowOf(body, 'milkTrayGrid', s.clients[2].id)).toBeUndefined();
   });
 
-  it('T-16 a legacy null return shows 0, never empty', async () => {
+  it('T-16 a zero return shows 0, never empty (B8: null was removed)', async () => {
     const s = await submittedWithTrays(ctx, { qty: 2 });
-    await ctx.db.client_tray_transaction.updateMany({
-      where: { order_sheet_id: s.sheet.sheetId },
-      data: { trays_returned: null },
-    });
     const body = await view(s.sheet.sheetId);
     expect(
       cell(rowOf(body, 'milkTrayGrid', s.clients[0].id), tt(ctx)).returned,

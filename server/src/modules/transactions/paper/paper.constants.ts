@@ -16,6 +16,9 @@ export const DATE_CONFIG = {
 
 export const PAPER_AUDIT_LIST_LIMIT = 500;
 
+// C7: exports return the full filtered result up to this hard ceiling, then fail loudly.
+export const PAPER_EXPORT_HARD_LIMIT = 100000;
+
 export const INT32_MAX = 2147483647;
 // PA-5.4: above this a page is 400 (skip = (page - 1) * size stays far below int range).
 export const PAPER_LIST_MAX_PAGE = 100000;

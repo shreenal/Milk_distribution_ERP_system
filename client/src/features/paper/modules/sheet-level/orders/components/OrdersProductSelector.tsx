@@ -49,7 +49,7 @@ export function OrdersProductSelector({
 
         {products.map((product) => (
           <option key={product.id} value={product.id}>
-            {product.code ?? `#${product.id}`} — {product.packaging_size}
+            {product.name ?? product.code ?? `#${product.id}`}
             {product.packaging_unit}
           </option>
         ))}

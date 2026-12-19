@@ -14,6 +14,7 @@ import { UpdateClientCategoryDto } from './dto/update-client-category.dto.js';
 import { PrismaService } from '../../../../prisma/prisma.service.js';
 import { PrismaOrTransaction } from '../../../../types/transaction.types.js';
 import { runSerializableTransaction } from '../../../../common/transactions/transaction-runner.js';
+import { recordChange } from '../../../../common/audit/change-audit.js';
 @Injectable()
 export class ClientCategoriesService {
   constructor(
@@ -36,7 +37,7 @@ export class ClientCategoriesService {
     return this.clientCategoriesRepository.findByClient(clientId);
   }
 
-  async create(dto: CreateClientCategoryDto) {
+  async create(dto: CreateClientCategoryDto, actorId: number | null = null) {
     const client = await this.clientsRepository.findById(dto.client_id);
     if (!client) {
       throw new NotFoundException('Client not found');
@@ -60,7 +61,23 @@ export class ClientCategoriesService {
         throw new ConflictException('Client category already exists');
       }
 
-      return this.clientCategoriesRepository.create(dto, tx);
+      const created = await this.clientCategoriesRepository.create(dto, tx);
+      // D2: supplier changes are audited.
+      await recordChange(tx, {
+        entity: 'master_client_category',
+        entityId: dto.client_id,
+        action: 'CLIENT_SUPPLIER_CHANGED',
+        userId: actorId,
+        details: {
+          clientId: dto.client_id,
+          category: dto.category,
+          supplierDistributorId: {
+            from: null,
+            to: dto.supplier_distributor_id,
+          },
+        },
+      });
+      return created;
     });
   }
 
@@ -68,6 +85,7 @@ export class ClientCategoriesService {
     clientId: number,
     category: SupplyCategory,
     dto: UpdateClientCategoryDto,
+    actorId: number | null = null,
   ) {
     return runSerializableTransaction(this.prisma, async (tx) => {
       const existingCategory = await this.clientCategoriesRepository.findOne(
@@ -81,12 +99,47 @@ export class ClientCategoriesService {
 
       await this.validateSupplier(dto.supplier_distributor_id, category, tx);
 
-      return this.clientCategoriesRepository.update(
+      // E5: the same open-paper check that delete has, so a supplier cannot
+      // change while an unfinished paper still has lines or collections of it.
+      if (
+        existingCategory.supplier_distributor_id !==
+          dto.supplier_distributor_id &&
+        (await this.clientCategoriesRepository.hasOpenCategoryActivity(
+          clientId,
+          category,
+          tx,
+        ))
+      ) {
+        throw new ConflictException(
+          'This client has orders or collections of this category in a paper that is not FINALIZED. Finalize those papers first, then change the supplier.',
+        );
+      }
+
+      const updated = await this.clientCategoriesRepository.update(
         clientId,
         category,
         dto,
         tx,
       );
+      if (
+        existingCategory.supplier_distributor_id !== dto.supplier_distributor_id
+      ) {
+        await recordChange(tx, {
+          entity: 'master_client_category',
+          entityId: clientId,
+          action: 'CLIENT_SUPPLIER_CHANGED',
+          userId: actorId,
+          details: {
+            clientId,
+            category,
+            supplierDistributorId: {
+              from: existingCategory.supplier_distributor_id,
+              to: dto.supplier_distributor_id,
+            },
+          },
+        });
+      }
+      return updated;
     });
   }
 
@@ -121,7 +174,11 @@ export class ClientCategoriesService {
     }
   }
 
-  async delete(clientId: number, category: SupplyCategory) {
+  async delete(
+    clientId: number,
+    category: SupplyCategory,
+    actorId: number | null = null,
+  ) {
     // OD-10.12: the guard and the write are one transaction.
     return runSerializableTransaction(this.prisma, async (tx) => {
       const existingCategory = await this.clientCategoriesRepository.findOne(
@@ -146,7 +203,26 @@ export class ClientCategoriesService {
         );
       }
 
-      return this.clientCategoriesRepository.delete(clientId, category, tx);
+      const deleted = await this.clientCategoriesRepository.delete(
+        clientId,
+        category,
+        tx,
+      );
+      await recordChange(tx, {
+        entity: 'master_client_category',
+        entityId: clientId,
+        action: 'CLIENT_SUPPLIER_CHANGED',
+        userId: actorId,
+        details: {
+          clientId,
+          category,
+          supplierDistributorId: {
+            from: existingCategory.supplier_distributor_id,
+            to: null,
+          },
+        },
+      });
+      return deleted;
     });
   }
 }

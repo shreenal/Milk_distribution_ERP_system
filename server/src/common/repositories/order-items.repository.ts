@@ -11,7 +11,7 @@ export class OrderItemsRepository {
     db: PrismaOrTransaction,
   ) {
     const items = await db.order_sheet_items.findMany({
-      where: { order_sheet: { order_paper_id: paperId } },
+      where: { order_sheet: { order_paper_id: paperId, no_operation: false } },
       include: {
         order_sheet: true,
         master_product: {

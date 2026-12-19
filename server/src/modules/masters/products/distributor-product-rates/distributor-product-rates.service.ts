@@ -18,6 +18,10 @@ import { PrismaService } from '../../../../prisma/prisma.service.js';
 import { PrismaOrTransaction } from '../../../../types/transaction.types.js';
 import { runSerializableTransaction } from '../../../../common/transactions/transaction-runner.js';
 import { recordChange } from '../../../../common/audit/change-audit.js';
+import {
+  normalizeEffectiveDate,
+  normalizeEffectiveEndDate,
+} from '../../../../common/utils/rate-date.util.js';
 
 @Injectable()
 export class DistributorProductRatesService {
@@ -60,9 +64,11 @@ export class DistributorProductRatesService {
     }
 
     const effectiveFrom = dto.effective_from
-      ? new Date(dto.effective_from)
+      ? normalizeEffectiveDate(dto.effective_from)
       : new Date();
-    const effectiveTo = dto.effective_to ? new Date(dto.effective_to) : null;
+    const effectiveTo = dto.effective_to
+      ? normalizeEffectiveEndDate(dto.effective_to)
+      : null;
 
     this.assertDateRange(effectiveFrom, effectiveTo);
 
@@ -85,17 +91,49 @@ export class DistributorProductRatesService {
         const existingRate =
           await this.distributorProductRatesRepository.findDuplicate(
             dto.product_link_id,
-            new Date(dto.effective_from),
+            effectiveFrom,
             tx,
           );
-        if (existingRate)
+        if (existingRate) {
+          if (!existingRate.is_active) {
+            // F-11: re-adding the same inactive configuration reactivates it
+            // instead of creating a duplicate.
+            const reactivated =
+              await this.distributorProductRatesRepository.update(
+                existingRate.id,
+                {
+                  purchase_rate: dto.purchase_rate,
+                  selling_rate: dto.selling_rate,
+                  effective_to: effectiveTo ? effectiveTo.toISOString() : null,
+                  is_active: true,
+                },
+                tx,
+              );
+            await recordChange(tx, {
+              entity: 'distributor_product_rate',
+              entityId: reactivated.id,
+              action: 'UPDATE',
+              userId: actorId,
+              details: { before: existingRate, after: reactivated },
+            });
+            return reactivated;
+          }
           throw new ConflictException(
             'Distributor product rate already exists',
           );
+        }
       }
 
       const created = await this.distributorProductRatesRepository.create(
-        dto,
+        {
+          ...dto,
+          ...(dto.effective_from !== undefined && {
+            effective_from: effectiveFrom.toISOString(),
+          }),
+          ...(dto.effective_to !== undefined && {
+            effective_to: effectiveTo ? effectiveTo.toISOString() : null,
+          }),
+        },
         tx,
       );
       await recordChange(tx, {
@@ -122,13 +160,13 @@ export class DistributorProductRatesService {
       const existing = await this.findById(id, tx);
 
       const effectiveFrom = dto.effective_from
-        ? new Date(dto.effective_from)
+        ? normalizeEffectiveDate(dto.effective_from, existing.effective_from)
         : existing.effective_from;
 
       const effectiveTo =
         dto.effective_to !== undefined
           ? dto.effective_to
-            ? new Date(dto.effective_to)
+            ? normalizeEffectiveEndDate(dto.effective_to)
             : null
           : existing.effective_to;
 
@@ -160,7 +198,15 @@ export class DistributorProductRatesService {
 
       const updated = await this.distributorProductRatesRepository.update(
         id,
-        dto,
+        {
+          ...dto,
+          ...(dto.effective_from !== undefined && {
+            effective_from: effectiveFrom.toISOString(),
+          }),
+          ...(dto.effective_to !== undefined && {
+            effective_to: effectiveTo ? effectiveTo.toISOString() : null,
+          }),
+        },
         tx,
       );
       await recordChange(tx, {

@@ -103,6 +103,7 @@ export class CashSettlementRepository {
       },
       include: {
         order_sheet: {
+          where: { no_operation: false },
           include: {
             master_group: {
               select: {
@@ -158,9 +159,14 @@ export class CashSettlementRepository {
     paperId: number,
     db: PrismaOrTransaction = this.prisma,
   ) {
+    // G-5 / B10 / F-04: same sheet filter as getCashSettlementData. A legacy
+    // expense on a no-operation sheet is not part of the paper view, so its id
+    // cannot be sent or deleted.
     return db.cash_route_expense.findMany({
       where: {
-        route_settlement: { order_sheet: { order_paper_id: paperId } },
+        route_settlement: {
+          order_sheet: { order_paper_id: paperId, no_operation: false },
+        },
       },
       include: {
         route_settlement: { select: { order_sheet_id: true } },

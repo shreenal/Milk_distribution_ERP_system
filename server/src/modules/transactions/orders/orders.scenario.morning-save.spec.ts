@@ -412,7 +412,10 @@ describe('Orders morning save', () => {
     const t = await ctx.tokenOf(sheet.sheetId);
     const res = await ctx.api.morning(
       sheet.sheetId,
-      [{ clientId: c1.id, productId: p.id }, m(c1, p, null), m(c2, p, '')],
+      [
+        { clientId: c1.id, productId: p.id },
+        { clientId: c2.id, productId: p.id },
+      ],
       t,
     );
     expect(res.status, body(res)).toBe(200);

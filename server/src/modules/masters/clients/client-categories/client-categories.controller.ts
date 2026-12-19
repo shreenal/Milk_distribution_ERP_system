@@ -7,6 +7,7 @@ import {
   ParseEnumPipe,
   Patch,
   Post,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import { SupplyCategory } from '../../../../generated/prisma/client.js';
@@ -39,8 +40,11 @@ export class ClientCategoriesController {
   }
 
   @Post()
-  create(@Body() dto: CreateClientCategoryDto) {
-    return this.clientCategoriesService.create(dto);
+  create(
+    @Body() dto: CreateClientCategoryDto,
+    @Req() req: { user: { id: number } },
+  ) {
+    return this.clientCategoriesService.create(dto, req.user.id);
   }
 
   @Patch(':clientId/:category')
@@ -49,8 +53,14 @@ export class ClientCategoriesController {
     @Param('category', new ParseEnumPipe(SupplyCategory))
     category: SupplyCategory,
     @Body() dto: UpdateClientCategoryDto,
+    @Req() req: { user: { id: number } },
   ) {
-    return this.clientCategoriesService.update(clientId, category, dto);
+    return this.clientCategoriesService.update(
+      clientId,
+      category,
+      dto,
+      req.user.id,
+    );
   }
 
   @Delete(':clientId/:category')
@@ -58,7 +68,8 @@ export class ClientCategoriesController {
     @Param('clientId', ParseIdPipe) clientId: number,
     @Param('category', new ParseEnumPipe(SupplyCategory))
     category: SupplyCategory,
+    @Req() req: { user: { id: number } },
   ) {
-    return this.clientCategoriesService.delete(clientId, category);
+    return this.clientCategoriesService.delete(clientId, category, req.user.id);
   }
 }

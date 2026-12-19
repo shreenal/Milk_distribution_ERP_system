@@ -29,6 +29,7 @@ export class DayReportRepository {
       where: {
         order_sheet: {
           order_paper_id: paperId,
+          no_operation: false,
         },
       },
       select: {
@@ -71,6 +72,7 @@ export class DayReportRepository {
       where: {
         order_sheet: {
           order_paper_id: paperId,
+          no_operation: false,
         },
       },
       select: {
@@ -204,6 +206,7 @@ export class DayReportRepository {
       where: {
         order_sheet: {
           order_paper_id: paperId,
+          no_operation: false,
         },
       },
       select: {
@@ -297,6 +300,7 @@ export class DayReportRepository {
     return db.order_sheet.findMany({
       where: {
         order_paper_id: paperId,
+        no_operation: false,
       },
       select: {
         id: true,

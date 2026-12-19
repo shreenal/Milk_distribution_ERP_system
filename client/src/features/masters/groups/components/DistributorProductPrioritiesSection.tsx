@@ -213,7 +213,7 @@ export function DistributorProductPrioritiesSection({
               isLoading={false}
               disabled={Boolean(editingPriority)}
               required
-              getOptionLabel={(product) => product.code}
+              getOptionLabel={(product) => product.name}
               getOptionValue={(product) => product.id}
             />
 
@@ -310,8 +310,8 @@ export function DistributorProductPrioritiesSection({
           return (
             <MasterTableRow key={item.id}>
               <MasterTableCell className="font-medium">
-                {product?.code ??
-                  item.product?.code ??
+                {product?.name ??
+                  item.product?.name ??
                   `Product #${item.product_id}`}
               </MasterTableCell>
 

@@ -89,7 +89,7 @@ describe('Orders submission gates', () => {
       gates.validateMorningEntriesComplete(sheet.sheetId, db()),
     ).rejects.toMatchObject({
       status: 400,
-      message: `Delivered quantity missing for: ${p.code}`,
+      message: `Delivered quantity missing for: ${p.name}`,
     });
     await ctx.seedMorning(sheet, [m(c, p, 2)]);
     await expect(
@@ -97,14 +97,14 @@ describe('Orders submission gates', () => {
     ).resolves.toBeUndefined();
   });
 
-  it('S-134 [service seam] a stored negative delivered qty → "Negative quantities not allowed: <codes>" (chk_osi_qty makes such a row unwritable)', async () => {
+  it('S-134 [service seam] a stored negative delivered qty → "Negative quantities not allowed: <names>" (chk_osi_qty makes such a row unwritable)', async () => {
     const withNegative = new OrdersValidationService({
       getQuantityValidationItems: async () => [
         {
           id: 1,
           product_id: 1,
           delivered_qty: -1,
-          master_product: { code: 'X' },
+          master_product: { name: 'X', code: 'X' },
         },
       ],
     } as never);

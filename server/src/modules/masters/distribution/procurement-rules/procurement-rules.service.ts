@@ -59,6 +59,12 @@ export class ProcurementRulesService {
     );
 
     if (duplicate) {
+      if (!duplicate.is_active) {
+        // F-11: re-adding the same inactive rule reactivates it.
+        return this.procurementRulesRepository.update(duplicate.id, {
+          is_active: true,
+        });
+      }
       throw new ConflictException('Procurement rule already exists.');
     }
 

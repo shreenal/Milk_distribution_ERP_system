@@ -46,6 +46,24 @@ function toReturned(value: unknown): number | null {
     : null;
 }
 
+function findColumn(
+  columns: ClientTrayColumnNode[],
+  field: string,
+): ClientTrayColumnNode | undefined {
+  for (const column of columns) {
+    if (column.field === field) {
+      return column;
+    }
+    if (column.children) {
+      const found = findColumn(column.children, field);
+      if (found) {
+        return found;
+      }
+    }
+  }
+  return undefined;
+}
+
 // Remounted per sheet, so unsaved edits (and the reconcile mode) never carry
 // over to another sheet.
 export default function ClientTraysPage() {
@@ -63,9 +81,8 @@ function ClientTraysContent() {
 
   const { saveTrayEntries } = useSaveClientTrays();
 
-  const [editedRows, setEditedRows] = useState<Record<string, ClientTrayRow>>(
-    {},
-  );
+  // G3: only edited cells are sent to the server.
+  const [editedCells, setEditedCells] = useState<Record<string, unknown>>({});
 
   const [reconcileInactive, setReconcileInactive] = useState(false);
 
@@ -109,23 +126,22 @@ function ClientTraysContent() {
     event: CellValueChangedEvent<ClientTrayRow>,
   ) {
     const row = event.data;
+    const field = event.colDef.field;
 
-    if (!row) {
+    if (!row || !field || !/^tray_\d+_returned$/.test(field)) {
       return;
     }
 
-    setEditedRows((current) => ({
+    setEditedCells((current) => ({
       ...current,
-      [editKey(category, row.clientId)]: {
-        ...row,
-      },
+      [`${editKey(category, row.clientId)}:${field}`]: event.newValue,
     }));
   }
 
   function handleReconcileInactiveChange(value: boolean) {
     // Edits belong to one mode. Drop them and reload, since the grid has
     // already changed the displayed row objects.
-    setEditedRows({});
+    setEditedCells({});
     setReconcileInactive(value);
 
     void queryClient.invalidateQueries({
@@ -147,12 +163,42 @@ function ClientTraysContent() {
     ];
 
     for (const [category, grid] of grids) {
-      for (const row of grid.rows) {
-        const editedRow = editedRows[editKey(category, row.clientId)] ?? row;
-
-        for (const column of grid.columns) {
-          collectTrayEntries(column, category, editedRow, entries, problems);
+      for (const [cellKey, value] of Object.entries(editedCells)) {
+        const [cellCategory, clientIdText, field] = cellKey.split(":");
+        if (cellCategory !== category) {
+          continue;
         }
+        const clientId = Number(clientIdText);
+        const match = field?.match(/^tray_(\d+)_returned$/);
+        if (!match) {
+          continue;
+        }
+        const row = grid.rows.find((r) => r.clientId === clientId);
+        if (!row) {
+          continue;
+        }
+        const column = findColumn(grid.columns, field);
+        if (!column) {
+          continue;
+        }
+        // Normal save: active tray types only. Reconciliation: inactive only.
+        const isInactive = column.editable !== true;
+        if (isInactive !== reconcileInactive) {
+          continue;
+        }
+        const returned = toReturned(value);
+        if (returned === null) {
+          problems.push(
+            `${row.clientName}: returned trays must be a whole number from 0 to ${MAX_RETURNED_TRAYS}`,
+          );
+          continue;
+        }
+        entries.push({
+          clientId,
+          trayTypeId: Number(match[1]),
+          category,
+          returned,
+        });
       }
     }
 
@@ -188,69 +234,18 @@ function ClientTraysContent() {
       },
       {
         onSuccess: () => {
-          setEditedRows({});
+          setEditedCells({});
         },
         onError: (saveError) => {
           // CT-9.7: the sheet is reloaded only when it changed under the
           // user, so edits made against the old data must be re-applied. A
           // timeout or a return discrepancy keeps the edits.
           if (isReloadConflict(saveError)) {
-            setEditedRows({});
+            setEditedCells({});
           }
         },
       },
     );
-  }
-
-  function collectTrayEntries(
-    column: ClientTrayColumnNode,
-    category: ClientTrayCategory,
-    row: ClientTrayRow,
-    entries: SaveTrayReturnEntry[],
-    problems: string[],
-  ) {
-    if (column.children && column.children.length > 0) {
-      for (const child of column.children) {
-        collectTrayEntries(child, category, row, entries, problems);
-      }
-
-      return;
-    }
-
-    if (!column.field) {
-      return;
-    }
-
-    const match = column.field.match(/^tray_(\d+)_returned$/);
-
-    if (!match) {
-      return;
-    }
-
-    // Normal save: active tray types only. Reconciliation: inactive only.
-    const isInactive = column.editable !== true;
-
-    if (isInactive !== reconcileInactive) {
-      return;
-    }
-
-    const trayTypeId = Number(match[1]);
-    const returned = toReturned(row[column.field]);
-
-    if (returned === null) {
-      problems.push(
-        `${row.clientName}: returned trays must be a whole number from 0 to ${MAX_RETURNED_TRAYS}`,
-      );
-
-      return;
-    }
-
-    entries.push({
-      clientId: row.clientId,
-      trayTypeId,
-      category,
-      returned,
-    });
   }
 
   return (

@@ -72,6 +72,14 @@ describe('Orders reads', () => {
     expect(padded.status).toBe(200);
   });
 
+  it('S-11b non-integer ids like /items/1.0 are 400 "Invalid id", not converted (G-9, PA-5.6)', async () => {
+    for (const bad of ['1.0', '1e3', '0x10']) {
+      const r = await ctx.api.getItems(bad);
+      expect(r.status, bad).toBe(400);
+      expect(r.body.message, bad).toBe('Invalid id');
+    }
+  });
+
   it('S-12 DRAFT, never saved: token null, editable; after a save shows ordered qty and night bill', async () => {
     const {
       sheet,

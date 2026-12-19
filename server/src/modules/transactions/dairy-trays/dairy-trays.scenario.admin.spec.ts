@@ -179,7 +179,7 @@ describe('DY-102 and DY-103', () => {
     expect(text(r)).toContain('read-only');
   });
 
-  it('DY-103: a reconcile asks for no reason and records no user (no audit, DT-14.1)', async () => {
+  it('DY-103: a reconcile asks for no reason and writes no paper_audit_log row (its save is audited in change_audit_log, DT-14.1)', async () => {
     const s = await inactiveVehicleScene();
     const auditsBefore = await ctx.db.paper_audit_log.count({
       where: { order_paper_id: s.paperId },

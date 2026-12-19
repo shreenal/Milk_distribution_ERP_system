@@ -66,6 +66,17 @@ describe('Client Trays range recalculation', () => {
     }
   });
 
+  it('T-97 [G-2] two parallel range requests create one PENDING row per paper', async () => {
+    const s = await ctx.world.scene({ saleDate: D1 });
+    const [r1, r2] = await Promise.all([
+      api.recalc(ymd(D1), ymd(D1)),
+      api.recalc(ymd(D1), ymd(D1)),
+    ]);
+    expect(r1.status, body(r1)).toBe(200);
+    expect(r2.status, body(r2)).toBe(200);
+    expect(await outboxOf(ctx, s.sheet.paperId)).toHaveLength(1);
+  });
+
   it('T-91 bad shape, impossible date, fromDate after toDate → 400; nothing queued', async () => {
     const s = await ctx.world.scene({ saleDate: D1 });
     const cases: [string, string][] = [

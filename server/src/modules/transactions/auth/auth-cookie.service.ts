@@ -77,11 +77,11 @@ export class AuthCookieService {
     }
   }
 
-  // M-4: secure by default in production. An env value is read as text ("false" is false).
+  // C1: Secure by default. An env value is read as text ("false" is false).
   private isSecureCookie(): boolean {
     const raw = this.config.get<string | boolean>('REFRESH_COOKIE_SECURE');
     if (raw === undefined || raw === '') {
-      return process.env.NODE_ENV === 'production';
+      return true;
     }
     return String(raw).toLowerCase() === 'true';
   }

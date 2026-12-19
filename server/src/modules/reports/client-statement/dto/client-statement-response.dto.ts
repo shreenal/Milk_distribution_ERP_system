@@ -4,6 +4,8 @@ export interface ClientStatementRow {
   products: Record<number, number>;
 
   bill: number;
+  // E1: signed adjustment effective on this date.
+  adjustment: number;
 
   cash: number;
   officeCashCollection: number;
@@ -26,6 +28,8 @@ export interface ClientStatementTotals {
   products: Record<number, number>;
 
   bill: number;
+  // E1: signed adjustment effective on this date.
+  adjustment: number;
 
   cash: number;
   officeCashCollection: number;

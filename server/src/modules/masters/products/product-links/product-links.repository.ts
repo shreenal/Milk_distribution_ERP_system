@@ -88,10 +88,34 @@ export class ProductLinksRepository {
     });
   }
 
-  delete(id: number) {
-    return this.prisma.master_product_link.delete({
+  delete(id: number, db: PrismaOrTransaction = this.prisma) {
+    return db.master_product_link.delete({
       where: { id },
     });
+  }
+
+  // B2: every reference that stops a link delete (any paper status).
+  async countAllUsage(
+    link: { id: number; distributor_id: number; product_id: number },
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    const counts = await Promise.all([
+      db.order_sheet_items.count({ where: { product_link_id: link.id } }),
+      db.purchase_entry.count({ where: { product_link_id: link.id } }),
+      db.distributor_product_rate.count({
+        where: { product_link_id: link.id },
+      }),
+      db.master_client_rate_product.count({
+        where: { product_link_id: link.id },
+      }),
+      db.vehicle_allocation.count({
+        where: {
+          distributor_id: link.distributor_id,
+          product_id: link.product_id,
+        },
+      }),
+    ]);
+    return counts.reduce((sum, n) => sum + n, 0);
   }
 
   // Lines, allocations and purchases frozen to this link on papers that are not FINALIZED.

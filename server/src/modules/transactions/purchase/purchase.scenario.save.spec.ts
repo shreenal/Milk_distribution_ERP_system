@@ -596,12 +596,14 @@ describe('Purchase save', () => {
       expect(await puPaper(ctx, s.paperId)).toBeNull();
     });
 
-    it('PU-103 payload of only untracked entries while entries are saved → no-op; nothing deleted', async () => {
+    it('PU-103 clearing a saved entry (null) saves 0 and marks changed; nothing deleted (B8)', async () => {
       const s = await purchaseScene(ctx);
       await saveOk(s, [await E(s, 4)], null);
       const r = await saveOk(s, [await E(s, null)]);
-      expect(r.changed).toBe(false);
-      expect(await puEntries(ctx, s.paperId)).toHaveLength(1);
+      expect(r.changed).toBe(true);
+      const rows = await puEntries(ctx, s.paperId);
+      expect(rows).toHaveLength(1);
+      expect(Number(rows[0].purchased_qty)).toBe(0);
     });
 
     it('PU-104 several problems in one request → one 400 { message, details[] } with names, not ids', async () => {

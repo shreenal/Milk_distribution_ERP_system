@@ -203,14 +203,14 @@ describe('P-MS Orders and Collections gates', () => {
     );
   });
 
-  it('P-MS-17 a marked sheet that HAS lines is validated like any other', async () => {
+  it('P-MS-17 a legacy marked sheet that HAS lines is skipped by the morning Orders validation (F-13)', async () => {
     const sc = await ctx.pp.paperScene({ status: 'NIGHT_SUBMITTED' });
     await ctx.db.order_sheet.update({
       where: { id: sc.sheetId },
       data: { no_operation: true },
     });
     const d = notReady(await submit(sc.paperId));
-    expect(d.some((x) => x.includes('Delivered quantity missing'))).toBe(true);
+    expect(d.some((x) => x.includes('Delivered quantity missing'))).toBe(false);
   });
 });
 

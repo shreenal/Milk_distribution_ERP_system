@@ -68,6 +68,12 @@ async function withRefreshLock(task: () => Promise<string>): Promise<string> {
   return locks ? await locks.request(REFRESH_LOCK, task) : task();
 }
 
+const REFRESH_RETRY_DELAY_MS = 300;
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 let refreshInFlight: Promise<string> | null = null;
 
 /** Concurrent 401s inside one tab share a single refresh call. */
@@ -81,6 +87,23 @@ function refreshAccessToken(): Promise<string> {
   return refreshInFlight;
 }
 
+// C3: on a 401 the refresh is retried once after a short delay before the
+// session is cleared. Another tab may still be rotating the shared cookie.
+async function refreshAccessTokenWithRetry(): Promise<string> {
+  try {
+    return await refreshAccessToken();
+  } catch (error) {
+    const status = axios.isAxiosError(error)
+      ? error.response?.status
+      : undefined;
+    if (status !== 401) {
+      throw error;
+    }
+    await delay(REFRESH_RETRY_DELAY_MS);
+    return refreshAccessToken();
+  }
+}
+
 /**
  * Recover an in-memory session from the refresh cookie (page reload).
  * Ends the session only if the server definitively rejects the cookie, not on
@@ -88,7 +111,7 @@ function refreshAccessToken(): Promise<string> {
  */
 export async function restoreSession(): Promise<void> {
   try {
-    await refreshAccessToken();
+    await refreshAccessTokenWithRetry();
   } catch (error) {
     if (isDefinitiveRejection(error)) {
       useAuthStore.getState().clearSession();
@@ -124,7 +147,7 @@ http.interceptors.response.use(undefined, async (error: unknown) => {
     request.headers.Authorization === `Bearer ${accessToken}`
   ) {
     try {
-      token = await refreshAccessToken();
+      token = await refreshAccessTokenWithRetry();
     } catch (refreshError) {
       // Only a definitive rejection ends the session; network errors or
       // throttling (429) must not log the user out.

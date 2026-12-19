@@ -38,9 +38,10 @@ export function ProductLinksSection({
     isError: isDistributorsError,
   } = useDistributorsActive();
 
-  // Backend: one link per (distributor, product); a duplicate is a 409.
+    // Backend: one link per (distributor, product). Re-adding an inactive link
+  // reactivates it (F-11); only active links block the selector.
   const linkedDistributorIds = new Set(
-    productLinks.map((l) => l.distributor_id),
+    productLinks.filter((l) => l.is_active).map((l) => l.distributor_id),
   );
   const availableDistributors = distributors.filter(
     (d) => !linkedDistributorIds.has(d.id),

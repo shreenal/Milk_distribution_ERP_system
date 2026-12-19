@@ -20,13 +20,10 @@ import {
   MasterPageHeader,
   MasterPageState,
 } from "../../shared/components";
+import { useMasterCrud } from "../../shared/hooks/useMasterCrud";
 
 export default function TraysPage() {
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingId, setEditingId] = useState<number | null>(null);
   const [configuringId, setConfiguringId] = useState<number | null>(null);
-  const [trayToDelete, setTrayToDelete] = useState<TrayType | null>(null);
-
   const { data, isLoading, isError, isFetching, error, refetch } = useTrays();
 
   // Needed only by the rule configuration section; a failure here must not
@@ -43,102 +40,41 @@ export default function TraysPage() {
 
   const trays = data ?? [];
 
-  const editingTray = trays.find((tray) => tray.id === editingId) ?? null;
   const configuringTray =
     trays.find((tray) => tray.id === configuringId) ?? null;
 
-  // If the tray being edited disappears (e.g. deleted elsewhere), close the
-  // dialog instead of silently switching it to "Add" mode.
-  const isModalVisible =
-    isModalOpen && (editingId === null || editingTray !== null);
-
   const isSubmitting = createTray.isPending || updateTray.isPending;
 
-  const closeModal = () => {
-    setIsModalOpen(false);
-    setEditingId(null);
-  };
-
-  const handleSubmit = async (data: CreateTrayTypeInput) => {
-    try {
-      if (editingId === null) {
-        await createTray.mutateAsync(data);
-      } else {
-        await updateTray.mutateAsync({ id: editingId, data });
-      }
-    } catch {
-      // The mutation hook already showed the error; keep the modal open so
-      // the user's input is not lost.
-      return;
-    }
-
-    closeModal();
-  };
-
-  const handleConfirmDelete = async () => {
-    if (!trayToDelete) {
-      return;
-    }
-
-    try {
-      await deleteTray.mutateAsync(trayToDelete.id);
-
-      if (configuringId === trayToDelete.id) {
-        setConfiguringId(null);
-      }
-    } catch {
-      // Error toast is shown by the mutation hook.
-    } finally {
-      setTrayToDelete(null);
-    }
-  };
+  const {
+    editingItem,
+    isModalVisible,
+    itemToDelete,
+    handleAdd,
+    handleEdit,
+    handleSubmit,
+    handleCloseModal,
+    handleDelete,
+    handleConfirmDelete,
+    cancelDelete,
+  } = useMasterCrud<TrayType, CreateTrayTypeInput>({
+    items: trays,
+    create: (data) => createTray.mutateAsync(data),
+    update: (id, data) => updateTray.mutateAsync({ id, data }),
+    remove: (id) => deleteTray.mutateAsync(id),
+    isSubmitting,
+    // The deleted tray's rule panel must close with it.
+    onDeleted: (id) =>
+      setConfiguringId((current) => (current === id ? null : current)),
+  });
 
   return (
     <div className="space-y-6 p-6">
       <MasterPageHeader
         title="Trays"
         description="Manage tray master data."
-        // action={
-        //   <Button
-        //     onClick={() => {
-        //       setEditingId(null);
-        //       setIsModalOpen(true);
-        //     }}
-        //   >
-        //     <Plus className="mr-2 size-4" />
-        //     Add Tray
-        //   </Button>
-        // }
-        action={
-          <MasterAddButton
-            label="Add Tray"
-            onClick={() => {
-              setEditingId(null);
-              setIsModalOpen(true);
-            }}
-          />
-        }
+        action={<MasterAddButton label="Add Tray" onClick={handleAdd} />}
       />
 
-      {/* {isLoading ? (
-        <div className="p-6 text-center text-muted-foreground">
-          Loading tray types...
-        </div>
-      ) : isError && !data ? (
-        <div className="space-y-3 p-6 text-center">
-          <p className="text-destructive">
-            {getApiErrorMessage(error, "Failed to load tray types.")}
-          </p>
-
-          <Button
-            variant="outline"
-            onClick={() => refetch()}
-            disabled={isFetching}
-          >
-            Retry
-          </Button>
-        </div>
-      ) : ( */}
       <MasterPageState
         isLoading={isLoading}
         isError={isError && !data}
@@ -150,28 +86,19 @@ export default function TraysPage() {
       >
         <TraysTable
           trays={trays}
-          onEdit={(id) => {
-            setEditingId(id);
-            setIsModalOpen(true);
-          }}
+          onEdit={handleEdit}
           onConfigure={setConfiguringId}
-          onDelete={(id) =>
-            setTrayToDelete(trays.find((tray) => tray.id === id) ?? null)
-          }
+          onDelete={handleDelete}
           isDeleting={deleteTray.isPending}
         />
       </MasterPageState>
 
       <TrayModal
         open={isModalVisible}
-        tray={editingTray}
+        tray={editingItem}
         brands={brands}
         isSubmitting={isSubmitting}
-        onClose={() => {
-          if (!isSubmitting) {
-            closeModal();
-          }
-        }}
+        onClose={handleCloseModal}
         onSubmit={handleSubmit}
       />
 
@@ -188,12 +115,12 @@ export default function TraysPage() {
       )}
 
       <MasterConfirmDialog
-        open={trayToDelete !== null}
+        open={itemToDelete !== null}
         title="Delete tray type"
-        description={`Delete "${trayToDelete?.color ?? ""}"? This cannot be undone. A tray type used by tray rules or by historical orders and purchases cannot be deleted; mark it inactive instead.`}
+        description={`Delete "${itemToDelete?.color ?? ""}"? This cannot be undone. A tray type used by tray rules or by historical orders and purchases cannot be deleted; mark it inactive instead.`}
         isPending={deleteTray.isPending}
         onConfirm={handleConfirmDelete}
-        onCancel={() => setTrayToDelete(null)}
+        onCancel={cancelDelete}
       />
     </div>
   );

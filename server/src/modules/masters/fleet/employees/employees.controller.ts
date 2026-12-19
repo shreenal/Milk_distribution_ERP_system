@@ -30,6 +30,7 @@ export class EmployeesController {
   }
 
   @Get('active')
+  @Roles('EMPLOYEE', 'ADMIN')
   findActive() {
     return this.employeesService.findActive();
   }

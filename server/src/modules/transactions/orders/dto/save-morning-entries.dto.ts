@@ -24,8 +24,9 @@ export class SaveMorningEntriesDto {
   @Max(2147483647)
   productId!: number;
 
+  // B8: blank or null in a submitted cell is an explicit 0. Omitted = no change.
   @Transform(({ value }: TransformFnParams) => {
-    if (value === '') return null;
+    if (value === '' || value === null) return 0;
     return value as number | null | undefined;
   })
   @IsOptional()

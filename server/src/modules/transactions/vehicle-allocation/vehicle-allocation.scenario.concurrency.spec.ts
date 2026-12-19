@@ -256,17 +256,15 @@ describe('Vehicle Allocation concurrency, failure handling and cross-module effe
     });
   });
 
-  it('V-164 a sheet marked no-operation that still carries orders still counts as demand', async () => {
+  it('V-164 a sheet marked no-operation that still carries orders is excluded from demand (B10, F-13)', async () => {
     const s = await prep({ qty: 10 });
     await ctx.db.order_sheet.update({
       where: { id: s.sheet.sheetId },
       data: { no_operation: true },
     });
-    expect(
-      gridOf((await api.get(s.paperId)).body, s.dist.id).totals[
-        `product_${s.p.id}`
-      ],
-    ).toBe(10);
+    const body = (await api.get(s.paperId)).body;
+    expect(body.allocations).toEqual([]);
+    expect(gridOf(body, s.dist.id)).toBeUndefined();
   });
 
   it('V-165 a group delivery_session change after paper generation does not move the existing sheet', async () => {

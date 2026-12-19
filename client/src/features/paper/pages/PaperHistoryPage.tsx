@@ -356,7 +356,11 @@ export default function PaperHistoryPage() {
                       className="cursor-pointer"
                       onClick={() => open(paper.sale_date)}
                       onKeyDown={(event) => {
-                        if (event.key === "Enter") open(paper.sale_date);
+                        // A link opens on Enter and on Space.
+                        if (event.key !== "Enter" && event.key !== " ") return;
+
+                        event.preventDefault();
+                        open(paper.sale_date);
                       }}
                     >
                       <TableCell className="px-4">

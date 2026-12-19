@@ -153,27 +153,17 @@ describe('Cash Settlement – validation and token', () => {
     },
   );
 
-  it('S-36b coins 10.005 are NOT rejected: stored as 10.01 and resending is a no-op (CS-5.5)', async () => {
+  it('S-36b coins 10.005 are rejected with 400 and not stored (F-08 / CS-5.5)', async () => {
     const s = await cs().scene();
     const sheetId = s.routes[0].sheetId;
-    ok(
-      await cs().save(
-        'denominations',
-        s.paperId,
-        [denomination(sheetId, { coins: 10.005 })],
-        await cs().paperToken(s.paperId),
-      ),
+    const res = await cs().save(
+      'denominations',
+      s.paperId,
+      [denomination(sheetId, { coins: 10.005 })],
+      await cs().paperToken(s.paperId),
     );
-    expect(Number((await cs().settlement(sheetId))!.coins)).toBe(10.01);
-    const again = ok(
-      await cs().save(
-        'denominations',
-        s.paperId,
-        [denomination(sheetId, { coins: 10.005 })],
-        await cs().paperToken(s.paperId),
-      ),
-    );
-    expect(again.changed).toBe(false);
+    expect(res.status).toBe(400);
+    expect(await cs().settlement(sheetId)).toBeNull();
   });
 
   it('S-37 expense amount 0.01 and 10,000,000 accepted; 0, 0.005, -1 and 10,000,000.01 rejected', async () => {

@@ -250,8 +250,6 @@ describe('DY-10 to DY-14 body shape', () => {
     ['12.5', 12.5],
     ['-1', -1],
     ['string "40"', '40'],
-    ['null', null],
-    ['blank', ''],
     ['2001', 2001],
   ])('DY-10 a: returned %s is 400 and nothing is saved', async (_n, bad) => {
     const s = await ledgerScene(ctx, { qty: 2001 });
@@ -259,6 +257,17 @@ describe('DY-10 to DY-14 body shape', () => {
     const r = await dt.save(s.paperId, [re(s.v, s.trayTypeId, bad)], before);
     expect(r.status, text(r)).toBe(400);
     await nothingSaved(s, before);
+  });
+
+  it.each([
+    ['null', null],
+    ['blank', ''],
+  ])('DY-10 c (B8): returned %s saves 0', async (_n, blank) => {
+    const s = await ledgerScene(ctx, { qty: 10 });
+    const before = await s.token();
+    const r = await dt.save(s.paperId, [re(s.v, s.trayTypeId, blank)], before);
+    expect(r.status, text(r)).toBe(200);
+    expect((await dairyRows(ctx, s.paperId))[0].trays_returned).toBe(0);
   });
 
   it('DY-10 b: an omitted returned is 400 and nothing is saved', async () => {

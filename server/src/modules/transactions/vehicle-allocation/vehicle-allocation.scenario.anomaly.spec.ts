@@ -1,6 +1,6 @@
 /**
  * Vehicle Allocation – stale rows, anomaly lifecycle (Stale → Flagged → Reconciled), reconcile.
- * Scenarios: V-100 .. V-115, V-181   (spec: VA-6.x, VA-7.x, VA-9.5)
+ * Scenarios: V-100 .. V-115, V-166, V-181   (spec: VA-6.x, VA-7.x, VA-9.5)
  */
 import {
   afterAll,
@@ -368,5 +368,45 @@ describe('Vehicle Allocation anomalies and reconcile', () => {
     });
     expect(await vaRows(ctx, s.paperId)).toHaveLength(1);
     expect(await vaAnomalies(ctx, s.paperId)).toHaveLength(0);
+  });
+
+  it('V-166 a row whose demand moved to a no-operation sheet is removed with NOT_REQUIRED evidence on the next save (B10, F-13, VA-6.3)', async () => {
+    const s = await prep();
+    await saveOk(s.paperId, [al(s.v1, s.dist, s.p, 10)]);
+    await ctx.db.order_sheet.update({
+      where: { id: s.sheet.sheetId },
+      data: { no_operation: true },
+    });
+    const out = await saveOk(s.paperId, []);
+    expect(out).toMatchObject({
+      changed: true,
+      flaggedAnomalies: 1,
+      reconciledAnomalies: 0,
+    });
+    expect(await vaRows(ctx, s.paperId)).toHaveLength(0);
+    const an = await vaAnomalies(ctx, s.paperId);
+    expect(an).toHaveLength(1);
+    expect(an[0]).toMatchObject({
+      vehicle_id: s.v1.id,
+      reason: 'NOT_REQUIRED',
+      status: 'FLAGGED',
+    });
+    expect(num(an[0].removed_qty)).toBe(10);
+  });
+
+  it('F-10 reconcile writes a VEHICLE_ALLOCATION_RECONCILED audit row with the acting user in the same transaction', async () => {
+    const s = await prep();
+    await saveOk(s.paperId, [al(s.v1, s.dist, s.p, 10)]);
+    await setDemand(ctx, s.sheet, s.c, s.p, 0);
+    await reconcileOk(s.paperId);
+    const audit = await ctx.db.change_audit_log.findFirst({
+      where: {
+        order_paper_id: s.paperId,
+        action: 'VEHICLE_ALLOCATION_RECONCILED',
+      },
+      orderBy: { id: 'desc' },
+    });
+    expect(audit).not.toBeNull();
+    expect(audit!.user_id).toBe(ctx.users.emp.id);
   });
 });

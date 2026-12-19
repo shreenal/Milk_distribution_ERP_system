@@ -7,6 +7,7 @@ import { VEHICLE_ALLOCATION_ERROR_MESSAGES } from '../vehicle-allocation.constan
 import { AllocationSummaryBuilder } from '../../../../common/builders/allocation-summary.builder.js';
 import {
   DeliverySession,
+  VehicleAllocationAnomalyReason,
   VehicleAllocationAnomalyStatus,
 } from '../../../../generated/prisma/client.js';
 import { OrderItemsRepository } from '../../../../common/repositories/order-items.repository.js';
@@ -365,7 +366,53 @@ export class VehicleAllocationValidationService {
       requirements.requiredTotals,
       db,
     );
-    const invalidIds = new Set(detection.invalid.map((i) => i.row.id));
+
+    // F-13 / B10: a legacy no-operation sheet can still carry orders and an
+    // allocation saved before it was marked. Its demand is excluded, so the
+    // stale allocation must not block night submit. The rows are kept as they
+    // are (historical data is preserved) and ignored for this submit check.
+    const noOpItems = await db.order_sheet_items.findMany({
+      where: {
+        order_sheet: {
+          order_paper_id: paperId,
+          no_operation: true,
+          delivery_session: session,
+        },
+        ordered_qty: { gt: 0 },
+      },
+      select: {
+        supplier_distributor_id: true,
+        product_id: true,
+        master_product: {
+          select: { master_product_group: { select: { category: true } } },
+        },
+      },
+    });
+    const noOpDemandKeys = new Set(
+      noOpItems.map((item) =>
+        buildRequirementKey(
+          item.supplier_distributor_id,
+          item.master_product.master_product_group.category,
+          item.product_id,
+        ),
+      ),
+    );
+    const ignoredNoOpInvalid = detection.invalid.filter(
+      (i) =>
+        i.reason === VehicleAllocationAnomalyReason.NOT_REQUIRED &&
+        noOpDemandKeys.has(
+          buildRequirementKey(
+            i.row.distributor_id,
+            i.row.category,
+            i.row.product_id,
+          ),
+        ),
+    );
+    const ignoredIds = new Set(ignoredNoOpInvalid.map((i) => i.row.id));
+    const effectiveInvalid = detection.invalid.filter(
+      (i) => !ignoredIds.has(i.row.id),
+    );
+    const invalidIds = new Set(effectiveInvalid.map((i) => i.row.id));
 
     // Layer 1. VA-8.2: invalid rows do not count towards coverage, exactly as
     // in the grid view (they are reported by Layer 2 instead).
@@ -374,7 +421,7 @@ export class VehicleAllocationValidationService {
         requirements.summaries,
         vehicles,
       ),
-      stored.filter((r) => !invalidIds.has(r.id)),
+      stored.filter((r) => !invalidIds.has(r.id) && !ignoredIds.has(r.id)),
     );
 
     const coverageProblems = this.vehicleAllocationBuilder
@@ -388,7 +435,7 @@ export class VehicleAllocationValidationService {
     // Layer 2
     const integrityProblems: string[] = [];
 
-    for (const { row, reason } of detection.invalid) {
+    for (const { row, reason } of effectiveInvalid) {
       integrityProblems.push(
         `${describeAllocationRow(row)}: ${ANOMALY_REASON_MESSAGES[reason]}`,
       );
@@ -419,7 +466,7 @@ export class VehicleAllocationValidationService {
     );
     for (const conflict of findDistributorConflicts(
       stored
-        .filter((r) => !invalidIds.has(r.id))
+        .filter((r) => !invalidIds.has(r.id) && !ignoredIds.has(r.id))
         .map((r) => ({
           vehicleId: r.vehicle_id,
           distributorId: r.distributor_id,

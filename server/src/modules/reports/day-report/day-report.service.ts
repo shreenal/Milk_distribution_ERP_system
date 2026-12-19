@@ -49,15 +49,19 @@ export class DayReportService {
   ) {}
   // HI-4: every query of the report, including the FINALIZED check, reads one
   // repeatable-read snapshot, so a concurrent reopen cannot produce a mixed report.
-  async getDayReport(saleDate: Date) {
+  async getDayReport(saleDate: Date, role = 'EMPLOYEE') {
     return runReadSnapshot(
       this.prisma,
-      (tx) => this.loadDayReport(saleDate, tx),
+      (tx) => this.loadDayReport(saleDate, tx, role),
       { timeoutMs: PAPER_TRANSACTION_TIMEOUT_MS },
     );
   }
 
-  private async loadDayReport(saleDate: Date, tx: Prisma.TransactionClient) {
+  private async loadDayReport(
+    saleDate: Date,
+    tx: Prisma.TransactionClient,
+    role: string,
+  ) {
     const paper = await this.repository.findOrderPaperBySaleDate(saleDate, tx);
 
     if (!paper) {
@@ -111,6 +115,27 @@ export class DayReportService {
       directCollectionsData,
       bankDepositsData,
     );
+
+    // B6: online/bank collection and purchase money are ADMIN only.
+    if (role !== 'ADMIN') {
+      collections.online = 0;
+      collections.bankDeposit = 0;
+      collections.grandTotal = Number(
+        (
+          collections.cash +
+          collections.officeCashCollection +
+          collections.cheque
+        ).toFixed(2),
+      );
+      for (const distributor of purchase.distributors) {
+        distributor.totals.totalPurchaseAmount = 0;
+        for (const row of distributor.rows) {
+          row.purchaseRate = 0;
+          row.purchaseAmount = 0;
+        }
+      }
+      purchase.grandTotals.totalPurchaseAmount = 0;
+    }
 
     return {
       paper: {

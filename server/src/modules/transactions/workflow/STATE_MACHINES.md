@@ -52,7 +52,7 @@ mirror. Nothing else should need a `status ===` test.
 
 ## 2. Propagation outbox
 
-State is `propagation_outbox.status` (a string, not a Prisma enum).
+State is `propagation_outbox.status`, the Prisma enum `PropagationOutboxStatus`, mirrored by `PROPAGATION_OUTBOX_STATUS` in `propagation-queue.constants.ts`.
 
 ```
 PENDING --claim--> PROCESSING --done--> DONE
@@ -68,6 +68,10 @@ All status writes pass through named methods in
 `resetToPending`, `requeueProblemRow`, `dismissProblemRow`, ...). That is the
 single write path. There is no transition table yet; add one only if a second
 write path appears.
+
+A row stuck in PROCESSING that is requeued counts as one attempt. At max
+attempts (5) it becomes FAILED with a stuck reason instead of PENDING (owner
+approved 2026-12-18; `requeueStuckProcessing`).
 
 ## 3. Vehicle allocation anomaly
 
@@ -102,8 +106,8 @@ hook would make this explicit; until then, follow the existing page pattern.
 set `revoked_at` with no `replaced_by`.
 
 All writes are in `auth/refresh-token.repository.ts` (`claimForRotation`,
-`setReplacedBy`, `revoke`, `revokeAllForUser`). Do not write `revoked_at`
-anywhere else.
+`rotate`, `revoke`, `revokeAllForUser`). `rotate` creates the new token and
+sets `replaced_by` in one transaction. Do not write `revoked_at` anywhere else.
 
 ## 9. Dairy tray header
 

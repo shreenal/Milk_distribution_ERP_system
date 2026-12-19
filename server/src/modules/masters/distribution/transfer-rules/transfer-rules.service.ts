@@ -89,12 +89,12 @@ export class TransferRulesService {
         throw new ConflictException('Transfer rule already exists.');
       }
 
-      // PA-8.3: a rule that unfinished papers still need cannot stop counting,
-      // or re-finalizing them (and, through PA-8.2, every later day) becomes impossible.
+      // E6: a rule used by any paper of any status cannot be changed or
+      // deactivated, because finalized papers are re-validated with it.
       const pairChanged =
         data.supplier_distributor_id !== existing.supplier_distributor_id ||
         data.owner_distributor_id !== existing.owner_distributor_id;
-      if (existing.is_active && (dto.is_active === false || pairChanged)) {
+      if (dto.is_active === false || pairChanged) {
         await this.assertNotNeeded(existing, tx);
       }
 
@@ -105,7 +105,7 @@ export class TransferRulesService {
   async delete(id: number) {
     return runSerializableTransaction(this.prisma, async (tx) => {
       const existing = await this.findById(id, tx);
-      if (existing.is_active) await this.assertNotNeeded(existing, tx);
+      await this.assertNotNeeded(existing, tx);
       return this.transferRulesRepository.delete(id, tx);
     });
   }
@@ -114,14 +114,14 @@ export class TransferRulesService {
     rule: { supplier_distributor_id: number; owner_distributor_id: number },
     db: PrismaOrTransaction,
   ) {
-    const lines = await this.transferRulesRepository.countOpenUsage(
+    const lines = await this.transferRulesRepository.countUsage(
       rule.supplier_distributor_id,
       rule.owner_distributor_id,
       db,
     );
     if (lines > 0) {
       throw new ConflictException(
-        `${lines} delivered order line(s) on papers that are not FINALIZED need this transfer rule. Finalize those papers first, then change the rule.`,
+        `${lines} delivered order line(s) on papers of any status use this transfer rule. It cannot be changed, deactivated or deleted.`,
       );
     }
   }

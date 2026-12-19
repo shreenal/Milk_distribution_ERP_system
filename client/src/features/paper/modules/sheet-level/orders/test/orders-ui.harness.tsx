@@ -92,7 +92,9 @@ export const availableProduct = (
 ): AvailableOrderProduct =>
   ({
     id,
+    name: code,
     code,
+    hsn_code: null,
     packaging_size: "1",
     packaging_unit: "L",
     is_active: true,

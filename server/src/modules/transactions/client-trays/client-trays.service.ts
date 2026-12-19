@@ -15,7 +15,6 @@ import {
   STALE_DATA_MESSAGE,
 } from './client-trays.constants.js';
 import { TransactionClient } from '../../../types/transaction.types.js';
-import { OrderPaperStatus } from '../../../generated/prisma/client.js';
 import { WorkflowStateService } from '../workflow/workflow-state.service.js';
 import { WorkflowBuilder } from '../workflow/workflow.builder.js';
 import {
@@ -25,6 +24,7 @@ import {
 import { ClientTraysValidationService } from './services/client-trays-validation.service.js';
 import { PrismaService } from '../../../prisma/prisma.service.js';
 import { runSerializableTransaction } from '../../../common/transactions/transaction-runner.js';
+import { recordChange } from '../../../common/audit/change-audit.js';
 import { optimisticConcurrency } from '../../../common/transactions/optimistic-concurrency.service.js';
 import {
   buildClientTrayKey,
@@ -104,8 +104,9 @@ export class ClientTraysService {
         sheet.order_morning_entry_saved_at !== null,
       );
 
+    // B10: a no-operation sheet has no taken trays.
     const takenByKey = this.trayCalculationService.buildTakenMap(
-      sheetItems,
+      sheet.no_operation ? [] : sheetItems,
       trayRules,
       useOrderedQuantity,
     );
@@ -226,7 +227,7 @@ export class ClientTraysService {
     expectedUpdatedAt: string | null,
     // CT-15.5: true only from the admin reconciliation route, where inactive
     // tray types (and only those) can be changed.
-    options: { reconcileInactive?: boolean } = {},
+    options: { reconcileInactive?: boolean; actorId?: number | null } = {},
   ) {
     // Request-shape checks run before the transaction starts.
     this.clienttraysValidationService.validateNoDuplicateEntries(entries);
@@ -243,6 +244,14 @@ export class ClientTraysService {
         if (!sheet) {
           throw new NotFoundException(
             CLIENT_TRAY_ERROR_MESSAGES.SHEET_NOT_FOUND,
+          );
+        }
+
+        // B10 / F-03: a no-operation route rejects every tray save and
+        // reconciliation, before status, token or entry validation.
+        if (sheet.no_operation) {
+          throw new BadRequestException(
+            CLIENT_TRAY_ERROR_MESSAGES.NO_OPERATION_SHEET,
           );
         }
 
@@ -335,6 +344,22 @@ export class ClientTraysService {
           ),
           tx,
         );
+        // D1: every real save writes an audit row.
+        await recordChange(tx, {
+          entity: 'order_sheet',
+          entityId: sheetId,
+          paperId: sheet.order_paper_id,
+          action: 'CLIENT_TRAYS_SAVED',
+          userId: options.actorId ?? null,
+          details: {
+            entries: entries.map((e) => ({
+              clientId: e.clientId,
+              trayTypeId: e.trayTypeId,
+              category: e.category,
+              returned: e.returned,
+            })),
+          },
+        });
 
         // Decision 25: on a reopened paper, a changed closing balance must
         // reach later sheets. Orders already does this for delivered-
@@ -351,7 +376,7 @@ export class ClientTraysService {
           tx,
         );
 
-        if (status === OrderPaperStatus.REOPENED) {
+        if (this.workflowStateService.queuesCascadeOnCorrection(status)) {
           await this.propagationOutboxRepository.enqueue(
             PROPAGATION_OUTBOX_TYPES.CLIENT_TRAYS_CASCADE_FROM_SHEET,
             sheet.order_paper_id,
@@ -414,21 +439,26 @@ export class ClientTraysService {
     // CT-15.3: each queued job is one tracked operation. Its id is returned so
     // the run can be followed through the existing propagation status
     // (GET /papers/:id/propagation), including any failure and its reason.
-    const operations = await this.prisma.$transaction(async (tx) => {
-      const queued: { paperId: number; operationId: number }[] = [];
+    // G-2: serializable so two concurrent admin calls cannot both create a
+    // PENDING row for the same paper.
+    const operations = await runSerializableTransaction(
+      this.prisma,
+      async (tx) => {
+        const queued: { paperId: number; operationId: number }[] = [];
 
-      for (const paper of papers) {
-        const row = await this.propagationOutboxRepository.enqueue(
-          PROPAGATION_OUTBOX_TYPES.CLIENT_TRAYS_FORWARD,
-          paper.id,
-          null,
-          tx,
-        );
+        for (const paper of papers) {
+          const row = await this.propagationOutboxRepository.enqueue(
+            PROPAGATION_OUTBOX_TYPES.CLIENT_TRAYS_FORWARD,
+            paper.id,
+            null,
+            tx,
+          );
 
-        queued.push({ paperId: paper.id, operationId: row.id });
-      }
-      return queued;
-    });
+          queued.push({ paperId: paper.id, operationId: row.id });
+        }
+        return queued;
+      },
+    );
 
     this.logger.log(
       `Client trays recalculation queued for ${operations.length} paper(s), ${fromDate} to ${toDate}`,

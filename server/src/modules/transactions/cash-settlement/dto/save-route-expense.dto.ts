@@ -9,9 +9,15 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { ExpectedUpdatedAt } from '../../../../common/dto/expected-updated-at.decorator.js';
 import { CASH_SETTLEMENT_LIMITS } from '../cash-settlement.constants.js';
+import { DecimalNumber } from '../../../../common/dto/decimal-number.decorator.js';
+
+// B8: a blank or null editable numeric cell is 0. Zero is still rejected by
+// the minimum below (CS-5.4), as B8 allows where 0 is not valid.
+const blankOrNullToZero = ({ value }: { value: unknown }) =>
+  value === '' || value === null ? 0 : value;
 
 export class RouteExpenseDto {
   // CS-6.2: with an id the line is updated in place (stable id); without one it is added.
@@ -31,9 +37,12 @@ export class RouteExpenseDto {
   expenseTypeId!: number;
 
   // CS-5.4: zero is rejected (S13); the cap is a placeholder (CS-16.1).
-  @IsNumber()
-  @Min(CASH_SETTLEMENT_LIMITS.MIN_EXPENSE_AMOUNT)
-  @Max(CASH_SETTLEMENT_LIMITS.MAX_EXPENSE_AMOUNT)
+  @Transform(blankOrNullToZero)
+  @DecimalNumber({
+    min: CASH_SETTLEMENT_LIMITS.MIN_EXPENSE_AMOUNT,
+    max: CASH_SETTLEMENT_LIMITS.MAX_EXPENSE_AMOUNT,
+    decimals: 2,
+  })
   amount!: number;
 }
 

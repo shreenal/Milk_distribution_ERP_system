@@ -32,6 +32,7 @@ interface DistributorProductLinksSectionProps {
   productLinks: DistributorProductLink[];
   products: {
     id: number;
+    name: string;
     code: string;
     is_active: boolean;
   }[];
@@ -66,7 +67,11 @@ export function DistributorProductLinksSection({
 
     const query = search.toLowerCase().trim();
 
-    return product?.code.toLowerCase().includes(query) ?? false;
+    return (
+      [product?.name, product?.code].some((value) =>
+        (value ?? "").toLowerCase().includes(query),
+      ) ?? false
+    );
   });
 
   const linkedProductIds = new Set(
@@ -193,7 +198,7 @@ export function DistributorProductLinksSection({
                   onChange={(value) => setProductId(value ?? null)}
                   options={availableProducts}
                   isLoading={false}
-                  getOptionLabel={(product) => product.code}
+                  getOptionLabel={(product) => product.name}
                   getOptionValue={(product) => product.id}
                 />
 
@@ -233,7 +238,7 @@ export function DistributorProductLinksSection({
                 return (
                   <MasterTableRow key={link.id}>
                     <MasterTableCell className="font-medium">
-                      {product?.code ?? `Product #${link.product_id}`}
+                      {product?.name ?? `Product #${link.product_id}`}
                     </MasterTableCell>
 
                     <MasterTableCell align="center">
@@ -242,7 +247,7 @@ export function DistributorProductLinksSection({
 
                     <MasterTableActions
                       entity="product link"
-                      name={product?.code}
+                      name={product?.name}
                       onDelete={() => setLinkToDelete(link)}
                       isDeleting={deleteProductLink.isPending}
                     >

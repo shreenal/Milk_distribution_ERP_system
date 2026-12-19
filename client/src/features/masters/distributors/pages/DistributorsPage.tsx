@@ -28,14 +28,9 @@ import {
   MasterPageState,
   MasterSearch,
 } from "../../shared/components";
+import { useMasterCrud } from "../../shared/hooks/useMasterCrud";
 
 export default function DistributorsPage() {
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingDistributorId, setEditingDistributorId] = useState<
-    number | null
-  >(null);
-  const [distributorToDelete, setDistributorToDelete] =
-    useState<Distributor | null>(null);
   const [selectedDistributorId, setSelectedDistributorId] = useState<
     number | null
   >(null);
@@ -75,21 +70,10 @@ export default function DistributorsPage() {
   } = useDistributorProductRates();
 
   const createDistributor = useCreateDistributor();
-  const updateDistributor = useUpdateDistributor(editingDistributorId);
+  const updateDistributor = useUpdateDistributor();
   const deleteDistributor = useDeleteDistributor();
 
   const distributors = distributorsData ?? [];
-
-  const editingDistributor =
-    distributors.find(
-      (distributor) => distributor.id === editingDistributorId,
-    ) ?? null;
-
-  // If the distributor being edited disappears (e.g. deleted elsewhere), close
-  // the dialog instead of silently switching it to "Add" mode.
-  const isModalVisible =
-    isModalOpen &&
-    (editingDistributorId === null || editingDistributor !== null);
 
   const isSubmitting =
     createDistributor.isPending || updateDistributor.isPending;
@@ -104,83 +88,34 @@ export default function DistributorsPage() {
     );
   });
 
-  const handleOpenCreate = () => {
-    setEditingDistributorId(null);
-    setIsModalOpen(true);
-  };
-
-  const handleOpenEdit = (id: number) => {
-    setEditingDistributorId(id);
-    setIsModalOpen(true);
-  };
-
-  const closeModal = () => {
-    setIsModalOpen(false);
-    setEditingDistributorId(null);
-  };
-
-  const handleCloseModal = () => {
-    if (isSubmitting) {
-      return;
-    }
-
-    closeModal();
-  };
-
-  const handleSubmit = async (data: CreateDistributorRequest) => {
-    try {
-      if (editingDistributorId === null) {
-        await createDistributor.mutateAsync(data);
-      } else {
-        await updateDistributor.mutateAsync(data);
-      }
-    } catch {
-      // The mutation hook already showed the error; keep the modal open so
-      // the user's input is not lost.
-      return;
-    }
-
-    closeModal();
-  };
-
-  const handleDelete = (id: number) => {
-    setDistributorToDelete(
-      distributors.find((distributor) => distributor.id === id) ?? null,
-    );
-  };
-
-  const handleConfirmDelete = async () => {
-    if (!distributorToDelete) {
-      return;
-    }
-
-    try {
-      await deleteDistributor.mutateAsync(distributorToDelete.id);
-
-      if (selectedDistributorId === distributorToDelete.id) {
-        setSelectedDistributorId(null);
-      }
-    } catch {
-      // Error toast is shown by the mutation hook.
-    } finally {
-      setDistributorToDelete(null);
-    }
-  };
+  const {
+    editingItem,
+    isModalVisible,
+    itemToDelete,
+    handleAdd,
+    handleEdit,
+    handleSubmit,
+    handleCloseModal,
+    handleDelete,
+    handleConfirmDelete,
+    cancelDelete,
+  } = useMasterCrud<Distributor, CreateDistributorRequest>({
+    items: distributors,
+    create: (data) => createDistributor.mutateAsync(data),
+    update: (id, data) => updateDistributor.mutateAsync({ id, data }),
+    remove: (id) => deleteDistributor.mutateAsync(id),
+    isSubmitting,
+    // The deleted distributor's product panels must close with it.
+    onDeleted: (id) =>
+      setSelectedDistributorId((current) => (current === id ? null : current)),
+  });
 
   return (
     <div className="space-y-6 p-6">
       <MasterPageHeader
         title="Distributors"
         description="Manage distributor master data."
-        // action={
-        //   <Button onClick={handleOpenCreate}>
-        //     <Plus className="mr-2 size-4" />
-        //     Add Distributor
-        //   </Button>
-        // }
-        action={
-          <MasterAddButton label="Add Distributor" onClick={handleOpenCreate} />
-        }
+        action={<MasterAddButton label="Add Distributor" onClick={handleAdd} />}
       />
 
       <MasterSearch
@@ -189,28 +124,6 @@ export default function DistributorsPage() {
         placeholder="Search distributors..."
       />
 
-      {/* {isDistributorsLoading ? (
-        <div className="p-6 text-center text-muted-foreground">
-          Loading distributors...
-        </div>
-      ) : isDistributorsError && !distributorsData ? (
-        <div className="space-y-3 p-6 text-center">
-          <p className="text-destructive">
-            {getApiErrorMessage(
-              distributorsError,
-              "Failed to load distributors.",
-            )}
-          </p>
-
-          <Button
-            variant="outline"
-            onClick={() => refetchDistributors()}
-            disabled={isDistributorsFetching}
-          >
-            Retry
-          </Button>
-        </div>
-      ) : ( */}
       <MasterPageState
         isLoading={isDistributorsLoading}
         isError={isDistributorsError && !distributorsData}
@@ -222,7 +135,7 @@ export default function DistributorsPage() {
       >
         <DistributorsTable
           distributors={filteredDistributors}
-          onEdit={handleOpenEdit}
+          onEdit={handleEdit}
           onDelete={handleDelete}
           isDeleting={deleteDistributor.isPending}
         />
@@ -284,19 +197,19 @@ export default function DistributorsPage() {
 
       <DistributorModal
         open={isModalVisible}
-        distributor={editingDistributor}
+        distributor={editingItem}
         isSubmitting={isSubmitting}
         onClose={handleCloseModal}
         onSubmit={handleSubmit}
       />
 
       <MasterConfirmDialog
-        open={distributorToDelete !== null}
+        open={itemToDelete !== null}
         title="Delete distributor"
-        description={`Delete "${distributorToDelete?.name ?? ""}"? This cannot be undone. A distributor that is used by clients, product links, rules or purchases cannot be deleted; mark it inactive instead.`}
+        description={`Delete "${itemToDelete?.name ?? ""}"? This cannot be undone. A distributor that is used by clients, product links, rules or purchases cannot be deleted; mark it inactive instead.`}
         isPending={deleteDistributor.isPending}
         onConfirm={handleConfirmDelete}
-        onCancel={() => setDistributorToDelete(null)}
+        onCancel={cancelDelete}
       />
     </div>
   );

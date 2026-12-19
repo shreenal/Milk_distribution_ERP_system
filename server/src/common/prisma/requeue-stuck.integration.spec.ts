@@ -30,7 +30,12 @@ describe('requeueStuckProcessing (real DB)', () => {
           });
           return [
             k,
-            { status: r.status, updated_at: r.updated_at.toISOString() },
+            {
+              status: r.status,
+              attempts: r.attempts,
+              last_error: r.last_error,
+              updated_at: r.updated_at.toISOString(),
+            },
           ];
         }),
       ),
@@ -40,20 +45,27 @@ describe('requeueStuckProcessing (real DB)', () => {
     await prisma.propagation_outbox.deleteMany({
       where: { paper_id: PAPER_ID },
     });
-    const mk = async (key: string, status: string) => {
+    const mk = async (key: string, status: string, attempts = 0) => {
       const row = await prisma.propagation_outbox.create({
-        data: { type: 'CLIENT_TRAYS_FORWARD', paper_id: PAPER_ID, status },
+        data: {
+          type: 'CLIENT_TRAYS_FORWARD',
+          paper_id: PAPER_ID,
+          status: status as never,
+          attempts,
+        },
       });
       ids[key] = row.id;
     };
     await mk('processingFresh', 'PROCESSING');
     await mk('processingStuck', 'PROCESSING');
+    await mk('processingAlmostMax', 'PROCESSING', 4);
     await mk('pendingOld', 'PENDING');
     await mk('doneOld', 'DONE');
     await mk('failedOld', 'FAILED');
 
     // @updatedAt stamps "now" on create, so age rows with raw SQL.
     await age(ids.processingStuck, 10);
+    await age(ids.processingAlmostMax, 10);
     await age(ids.pendingOld, 10);
     await age(ids.doneOld, 10);
     await age(ids.failedOld, 10);
@@ -66,7 +78,7 @@ describe('requeueStuckProcessing (real DB)', () => {
     await prisma.$disconnect();
   });
 
-  it('requeues only PROCESSING rows older than the cutoff', async () => {
+  it('requeues only PROCESSING rows older than the cutoff, counts an attempt, and fails at max attempts', async () => {
     const before = await snapshot();
     const count = await repo.requeueStuckProcessing(STUCK_AFTER_MS);
     const after = await snapshot();
@@ -80,9 +92,20 @@ describe('requeueStuckProcessing (real DB)', () => {
       'aged PROCESSING row should flip to PENDING',
     ).toBe('PENDING');
     expect(
+      after.processingStuck.attempts,
+      'a stuck requeue counts as one attempt',
+    ).toBe(1);
+    expect(
+      after.processingAlmostMax.status,
+      'stuck row at max attempts should flip to FAILED',
+    ).toBe('FAILED');
+    expect(after.processingAlmostMax.attempts).toBe(5);
+    expect(after.processingAlmostMax.last_error).toContain('stuck');
+    expect(
       after.processingFresh.status,
       'recent PROCESSING row must be left alone',
     ).toBe('PROCESSING');
+    expect(after.processingFresh.attempts).toBe(0);
     expect(after.pendingOld.status).toBe('PENDING');
     expect(after.doneOld.status).toBe('DONE');
     expect(after.failedOld.status).toBe('FAILED');

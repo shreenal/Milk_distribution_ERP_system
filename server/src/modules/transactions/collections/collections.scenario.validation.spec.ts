@@ -145,7 +145,7 @@ describe('Collections save validation and token', () => {
           phase,
           'MILK',
           sheet.sheetId,
-          [entry(phase, c, v)],
+          [entry(phase, c, v, 0)],
           await ctx.col.tokenOf(sheet.sheetId),
         );
         expect(res.status, `${phase} ${v}: ${JSON.stringify(res.body)}`).toBe(
@@ -195,7 +195,7 @@ describe('Collections save validation and token', () => {
         phase,
         'MILK',
         sheet.sheetId,
-        [entry(phase, c, 10000000)],
+        [entry(phase, c, 10000000, 0)],
         null,
       );
       expect(ok.status, `${phase} at cap: ${JSON.stringify(ok.body)}`).toBe(
@@ -227,7 +227,7 @@ describe('Collections save validation and token', () => {
     }
   });
 
-  it('S-39 amount null / "" / omitted is accepted and stored as 0 inside a submitted row', async () => {
+  it('S-39 amount null / "" saves 0 inside a submitted row; omitted amount is 400 (B8)', async () => {
     const {
       sheet,
       clients: [c1, c2, c3],
@@ -235,7 +235,6 @@ describe('Collections save validation and token', () => {
     for (const [c, blank] of [
       [c1, null],
       [c2, ''],
-      [c3, undefined],
     ] as const) {
       await ctx.col.seedRow(sheet.sheetId, c.id, 'MILK', {
         office_cash_collection: 100,
@@ -252,6 +251,14 @@ describe('Collections save validation and token', () => {
         num((await ctx.col.row(sheet.sheetId, c.id))!.office_cash_collection),
       ).toBe(0);
     }
+    const omitted = await ctx.col.save(
+      'night',
+      'MILK',
+      sheet.sheetId,
+      [entry('night', c3)],
+      await ctx.col.tokenOf(sheet.sheetId),
+    );
+    expect(omitted.status).toBe(400);
   });
 
   it('S-40 exponent-form amount 1e-7 → 400 precision error, not a 500', async () => {
@@ -356,7 +363,7 @@ describe('Collections save validation and token', () => {
     const expected = `Duplicate client entries found: ${c.id}. Each client can only appear once per save.`;
     for (const entries of [
       [entry('night', c, 5), entry('night', c, 6)],
-      [entry('night', c), entry('night', c)],
+      [entry('night', c, null), entry('night', c, null)],
     ]) {
       const res = await ctx.col.save(
         'night',

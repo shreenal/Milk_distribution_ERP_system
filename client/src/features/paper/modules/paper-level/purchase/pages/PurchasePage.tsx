@@ -87,7 +87,15 @@ function collectSave(grids: PurchaseGridItem[]) {
   return { entries, deletedEntryIds };
 }
 
+// Mount the editor under the paper id: React discards the draft, the comment
+// and the write error in the same commit, so no effect is needed.
 export default function PurchasePage() {
+  const { selectedPaperId } = usePaperContext();
+
+  return <PurchaseContent key={selectedPaperId ?? "none"} />;
+}
+
+function PurchaseContent() {
   const { selectedPaperId } = usePaperContext();
   const paperId = selectedPaperId ?? 0;
 
@@ -118,12 +126,6 @@ export default function PurchasePage() {
     () => collectSave(currentPurchases),
     [currentPurchases],
   );
-
-  useEffect(() => {
-    setDraft(null);
-    setWriteError(null);
-    setShortfallComment("");
-  }, [paperId]);
 
   useEffect(() => {
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {

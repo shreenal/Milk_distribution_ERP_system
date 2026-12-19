@@ -62,7 +62,7 @@ export function ConfigurationStatusBadge({
       {showDetails && status.issues.length > 0 && (
         <div className="mt-2 space-y-1 border-l-2 border-current pl-2 text-xs text-muted-foreground">
           {status.issues.map((issue: string, index: number) => (
-            <p key={index}>{issue}</p>
+            <p key={`${issue}-${index}`}>{issue}</p>
           ))}
         </div>
       )}

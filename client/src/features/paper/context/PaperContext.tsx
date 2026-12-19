@@ -3,12 +3,14 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
   type ReactNode,
 } from "react";
 
 import { paperApi } from "../api/paper.api";
 import { getApiErrorStatus } from "@/shared/api/error";
+import { toast } from "@/shared/components/ui/toast";
 import { extractErrorMessage, nullIfNotFound } from "../utils/error";
 
 import type {
@@ -176,8 +178,17 @@ export function PaperProvider({ children }: PaperProviderProps) {
   const refreshCurrent = useCallback(async () => {
     try {
       setCurrent(await paperApi.getCurrent());
-    } catch (error) {
-      console.error(error);
+    } catch (err) {
+      // The action that caused this reload already succeeded, so say that the
+      // header may be stale instead of failing silently.
+      toast.add({
+        type: "error",
+        title: "Could not refresh the paper status",
+        description: extractErrorMessage(
+          err,
+          "The today / tomorrow flags may be out of date.",
+        ),
+      });
     }
   }, []);
 
@@ -212,7 +223,14 @@ export function PaperProvider({ children }: PaperProviderProps) {
         showPaper(paperData);
         setCurrent(currentData);
       } catch (reloadError) {
-        console.error(reloadError);
+        toast.add({
+          type: "error",
+          title: "Could not reload the paper",
+          description: extractErrorMessage(
+            reloadError,
+            "Reload the page to see the latest data.",
+          ),
+        });
       }
     },
     [showPaper],
@@ -226,9 +244,8 @@ export function PaperProvider({ children }: PaperProviderProps) {
       const data = await paperApi.getAll();
 
       setPapers(data.items.map((item) => item.paper));
-    } catch (error) {
-      console.error(error);
-      fail("page", extractErrorMessage(error, "Failed to load papers"));
+    } catch (err) {
+      fail("page", extractErrorMessage(err, "Failed to load papers"));
     } finally {
       setIsLoading(false);
     }
@@ -244,9 +261,8 @@ export function PaperProvider({ children }: PaperProviderProps) {
       setIsLoading(true);
 
       showPaper(await paperApi.getById(selectedPaperId));
-    } catch (error) {
-      console.error(error);
-      fail("page", extractErrorMessage(error, "Failed to load paper"));
+    } catch (err) {
+      fail("page", extractErrorMessage(err, "Failed to load paper"));
     } finally {
       setIsLoading(false);
     }
@@ -273,9 +289,8 @@ export function PaperProvider({ children }: PaperProviderProps) {
         }
 
         showPaper(data);
-      } catch (error) {
-        console.error(error);
-        fail("page", extractErrorMessage(error, "Failed to load paper"));
+      } catch (err) {
+        fail("page", extractErrorMessage(err, "Failed to load paper"));
       } finally {
         setIsLoading(false);
       }
@@ -305,9 +320,8 @@ export function PaperProvider({ children }: PaperProviderProps) {
         showPaper(result);
 
         return true;
-      } catch (error) {
-        console.error(error);
-        fail("create", extractErrorMessage(error, "Failed to create paper"));
+      } catch (err) {
+        fail("create", extractErrorMessage(err, "Failed to create paper"));
 
         return false;
       } finally {
@@ -345,9 +359,8 @@ export function PaperProvider({ children }: PaperProviderProps) {
         } else {
           showNoPaper(currentData.dates.ordering);
         }
-      } catch (error) {
-        console.error(error);
-        fail("page", extractErrorMessage(error, "Failed to initialize papers"));
+      } catch (err) {
+        fail("page", extractErrorMessage(err, "Failed to initialize papers"));
       } finally {
         setIsLoading(false);
       }
@@ -374,8 +387,9 @@ export function PaperProvider({ children }: PaperProviderProps) {
         if (!cancelled) {
           setSelectedPaperPropagation(summary);
         }
-      } catch (error) {
-        console.error(error);
+      } catch (err) {
+        // A background poll runs every 5 s; logging only, no toast.
+        console.error(err);
       }
     }, PROPAGATION_POLL_MS);
 
@@ -395,13 +409,12 @@ export function PaperProvider({ children }: PaperProviderProps) {
       setIsLoading(true);
 
       await applyWrite(await paperApi.submitNight(selectedPaperId));
-    } catch (error) {
-      console.error(error);
+    } catch (err) {
       fail(
         "workflow",
-        extractErrorMessage(error, "Failed to submit night operations"),
+        extractErrorMessage(err, "Failed to submit night operations"),
       );
-      await syncAfterConflict(error, selectedPaperId);
+      await syncAfterConflict(err, selectedPaperId);
     } finally {
       setIsLoading(false);
     }
@@ -417,13 +430,12 @@ export function PaperProvider({ children }: PaperProviderProps) {
       setIsLoading(true);
 
       await applyWrite(await paperApi.submitMorning(selectedPaperId));
-    } catch (error) {
-      console.error(error);
+    } catch (err) {
       fail(
         "workflow",
-        extractErrorMessage(error, "Failed to submit morning operations"),
+        extractErrorMessage(err, "Failed to submit morning operations"),
       );
-      await syncAfterConflict(error, selectedPaperId);
+      await syncAfterConflict(err, selectedPaperId);
     } finally {
       setIsLoading(false);
     }
@@ -451,10 +463,9 @@ export function PaperProvider({ children }: PaperProviderProps) {
       );
 
       await applyWrite(result);
-    } catch (error) {
-      console.error(error);
-      fail("workflow", extractErrorMessage(error, "Failed to finalize paper"));
-      await syncAfterConflict(error, selectedPaperId);
+    } catch (err) {
+      fail("workflow", extractErrorMessage(err, "Failed to finalize paper"));
+      await syncAfterConflict(err, selectedPaperId);
     } finally {
       setIsLoading(false);
     }
@@ -483,10 +494,9 @@ export function PaperProvider({ children }: PaperProviderProps) {
         );
 
         return true;
-      } catch (error) {
-        console.error(error);
-        fail("workflow", extractErrorMessage(error, "Failed to reopen paper"));
-        await syncAfterConflict(error, selectedPaperId);
+      } catch (err) {
+        fail("workflow", extractErrorMessage(err, "Failed to reopen paper"));
+        await syncAfterConflict(err, selectedPaperId);
 
         return false;
       } finally {
@@ -516,13 +526,12 @@ export function PaperProvider({ children }: PaperProviderProps) {
         await applyWrite(await paperApi.revertMorning(selectedPaperId, reason));
 
         return true;
-      } catch (error) {
-        console.error(error);
+      } catch (err) {
         fail(
           "workflow",
-          extractErrorMessage(error, "Failed to revert morning submission"),
+          extractErrorMessage(err, "Failed to revert morning submission"),
         );
-        await syncAfterConflict(error, selectedPaperId);
+        await syncAfterConflict(err, selectedPaperId);
 
         return false;
       } finally {
@@ -550,13 +559,12 @@ export function PaperProvider({ children }: PaperProviderProps) {
             noOperation,
           }),
         );
-      } catch (error) {
-        console.error(error);
+      } catch (err) {
         fail(
           "routes",
-          extractErrorMessage(error, "Failed to update route operation"),
+          extractErrorMessage(err, "Failed to update route operation"),
         );
-        await syncAfterConflict(error, selectedPaperId);
+        await syncAfterConflict(err, selectedPaperId);
       } finally {
         setIsUpdatingSheets(false);
       }
@@ -576,13 +584,12 @@ export function PaperProvider({ children }: PaperProviderProps) {
       const result = await paperApi.retryPropagation(selectedPaperId);
 
       setSelectedPaperPropagation(result.propagation);
-    } catch (error) {
-      console.error(error);
+    } catch (err) {
       fail(
         "propagation",
-        extractErrorMessage(error, "Failed to retry propagation"),
+        extractErrorMessage(err, "Failed to retry propagation"),
       );
-      await syncAfterConflict(error, selectedPaperId);
+      await syncAfterConflict(err, selectedPaperId);
     } finally {
       setIsLoading(false);
     }
@@ -606,13 +613,12 @@ export function PaperProvider({ children }: PaperProviderProps) {
         setSelectedPaperPropagation(result.propagation);
 
         return true;
-      } catch (error) {
-        console.error(error);
+      } catch (err) {
         fail(
           "propagation",
-          extractErrorMessage(error, "Failed to dismiss propagation"),
+          extractErrorMessage(err, "Failed to dismiss propagation"),
         );
-        await syncAfterConflict(error, selectedPaperId);
+        await syncAfterConflict(err, selectedPaperId);
 
         return false;
       } finally {
@@ -636,10 +642,9 @@ export function PaperProvider({ children }: PaperProviderProps) {
       await applyWrite(result);
 
       return result.sheetsAdded;
-    } catch (error) {
-      console.error(error);
-      fail("routes", extractErrorMessage(error, "Failed to add routes"));
-      await syncAfterConflict(error, selectedPaperId);
+    } catch (err) {
+      fail("routes", extractErrorMessage(err, "Failed to add routes"));
+      await syncAfterConflict(err, selectedPaperId);
 
       return null;
     } finally {
@@ -668,10 +673,9 @@ export function PaperProvider({ children }: PaperProviderProps) {
         await refreshCurrent();
 
         return true;
-      } catch (error) {
-        console.error(error);
-        fail("workflow", extractErrorMessage(error, "Failed to void paper"));
-        await syncAfterConflict(error, selectedPaperId);
+      } catch (err) {
+        fail("workflow", extractErrorMessage(err, "Failed to void paper"));
+        await syncAfterConflict(err, selectedPaperId);
 
         return false;
       } finally {
@@ -688,43 +692,81 @@ export function PaperProvider({ children }: PaperProviderProps) {
     ],
   );
 
-  const value: PaperContextValue = {
-    papers,
+  // Memoised: the provider used to rebuild this object on every render, which
+  // made all
+  // 22 callbacks below pointless. Now a consumer re-renders only when a field
+  // it actually reads changes.
+  const value = useMemo<PaperContextValue>(
+    () => ({
+      papers,
 
-    selectedPaper,
-    selectedPaperId,
-    selectedPaperWorkflow,
-    selectedPaperPropagation,
-    selectedPaperBlockedBy,
-    selectedSaleDate,
-    selectedSheetId,
+      selectedPaper,
+      selectedPaperId,
+      selectedPaperWorkflow,
+      selectedPaperPropagation,
+      selectedPaperBlockedBy,
+      selectedSaleDate,
+      selectedSheetId,
 
-    current,
-    finalizeWarnings,
+      current,
+      finalizeWarnings,
 
-    isLoading,
-    isUpdatingSheets,
-    error,
-    errorScope,
+      isLoading,
+      isUpdatingSheets,
+      error,
+      errorScope,
 
-    selectDate,
-    selectSheet,
-    createPaper,
+      selectDate,
+      selectSheet,
+      createPaper,
 
-    submitNight,
-    submitMorning,
-    finalizePaper,
-    reopenPaper,
-    revertMorning,
-    setSheetsNoOperation,
-    retryPropagation,
-    dismissPropagation,
-    syncSheets,
-    voidPaper,
+      submitNight,
+      submitMorning,
+      finalizePaper,
+      reopenPaper,
+      revertMorning,
+      setSheetsNoOperation,
+      retryPropagation,
+      dismissPropagation,
+      syncSheets,
+      voidPaper,
 
-    refreshPaper,
-    refreshPapers,
-  };
+      refreshPaper,
+      refreshPapers,
+    }),
+    [
+      papers,
+      selectedPaper,
+      selectedPaperId,
+      selectedPaperWorkflow,
+      selectedPaperPropagation,
+      selectedPaperBlockedBy,
+      selectedSaleDate,
+      selectedSheetId,
+      current,
+      finalizeWarnings,
+      isLoading,
+      isUpdatingSheets,
+      error,
+      errorScope,
+      selectDate,
+      selectSheet,
+      createPaper,
+      submitNight,
+      submitMorning,
+      finalizePaper,
+      reopenPaper,
+      revertMorning,
+      setSheetsNoOperation,
+      retryPropagation,
+      dismissPropagation,
+      syncSheets,
+      voidPaper,
+      refreshPaper,
+      refreshPapers,
+    ],
+  );
+
   return (
     <PaperContext.Provider value={value}>{children}</PaperContext.Provider>
   );

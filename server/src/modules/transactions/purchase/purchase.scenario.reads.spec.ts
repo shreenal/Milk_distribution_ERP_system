@@ -512,10 +512,10 @@ describe('Purchase grid view', () => {
     expect((await view(t.paperId)).morningAllocationPending).toBe(false);
   });
 
-  it('PU-48 taxExclusive true and gstApplied false', async () => {
+  it('PU-48 taxExclusive false and gstApplied true (PD-84)', async () => {
     const s = await purchaseScene(ctx);
     const b = await view(s.paperId);
-    expect([b.taxExclusive, b.gstApplied]).toEqual([true, false]);
+    expect([b.taxExclusive, b.gstApplied]).toEqual([false, true]);
   });
 
   it('PU-49 workflow.editable is true only in NIGHT_SUBMITTED and REOPENED', async () => {

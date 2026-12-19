@@ -1,6 +1,7 @@
 import { SupplyCategory } from '../../../generated/prisma/client.js';
 
 type LabelledProduct = {
+  name: string;
   packaging_size: { toString(): string };
   packaging_unit: string;
   master_brand?: { name: string } | null;
@@ -9,8 +10,16 @@ type LabelledProduct = {
   master_packaging_type?: { name: string } | null;
 };
 
-/** Decision 19: employees see names, never raw product ids. */
+/**
+ * Decision 19: employees see names, never raw product ids.
+ * OD-10.4: the stored product name is the label. The derived composition stays
+ * as a fallback for a legacy row without a name.
+ */
 export function describeProduct(product: LabelledProduct): string {
+  const name = product.name?.trim();
+  if (name) {
+    return name;
+  }
   return [
     product.master_brand?.name,
     product.master_product_group?.name,

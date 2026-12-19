@@ -5,10 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 
-import {
-  OrderPaperStatus,
-  Prisma,
-} from '../../../../generated/prisma/client.js';
+import { Prisma } from '../../../../generated/prisma/client.js';
 import { PrismaService } from '../../../../prisma/prisma.service.js';
 import { runSerializableTransaction } from '../../../../common/transactions/transaction-runner.js';
 import {
@@ -22,6 +19,7 @@ import { OrdersRepository } from '../orders.repository.js';
 import { FinalBillingService } from './final-billing.service.js';
 import { RepriceOrdersDto } from '../dto/reprice-orders.dto.js';
 import { STALE_DATA_MESSAGE } from '../orders.constants.js';
+import { WorkflowStateService } from '../../workflow/workflow-state.service.js';
 import type { DeliveredRow } from '../../../../types/order.types.js';
 
 type ClientSummary = {
@@ -43,6 +41,7 @@ export class OrderRepriceService {
     private readonly prisma: PrismaService,
     private readonly ordersRepository: OrdersRepository,
     private readonly finalBilling: FinalBillingService,
+    private readonly workflowState: WorkflowStateService,
   ) {}
 
   async reprice(paperId: number, dto: RepriceOrdersDto, actor: { id: number }) {
@@ -56,7 +55,7 @@ export class OrderRepriceService {
           tx,
         );
         if (!paper) throw new NotFoundException('Order paper not found');
-        if (paper.status !== OrderPaperStatus.REOPENED) {
+        if (!this.workflowState.allowsAdminRepricing(paper.status)) {
           throw new BadRequestException(
             `Only a REOPENED paper can be repriced (paper is ${paper.status})`,
           );
@@ -160,6 +159,19 @@ export class OrderRepriceService {
             message: 'Reprice failed. Nothing was changed',
             details: [...new Set(problems)],
           });
+        }
+
+        // B10: a no-operation route rejects every Orders modification.
+        if (sheetIds.size > 0) {
+          const sheets = await this.ordersRepository.findSheetsByIds(
+            [...sheetIds],
+            tx,
+          );
+          if (sheets.some((sheet) => sheet.no_operation)) {
+            throw new BadRequestException(
+              'A route with changed lines is marked as no-operation. Unmark it before repricing.',
+            );
+          }
         }
 
         const clientList = [...clients.values()]

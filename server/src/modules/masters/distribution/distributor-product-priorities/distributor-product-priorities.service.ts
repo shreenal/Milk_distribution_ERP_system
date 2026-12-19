@@ -50,18 +50,33 @@ export class DistributorProductPrioritiesService {
         dto.distributor_id,
       );
 
-    if (duplicateDistributor) {
-      throw new ConflictException(
-        'Distributor product priority already exists for this distributor.',
-      );
-    }
-
     const duplicatePriority =
       await this.distributorProductPrioritiesRepository.findDuplicateByPriority(
         dto.group_id,
         dto.product_id,
         dto.priority,
       );
+
+    if (duplicateDistributor) {
+      if (!duplicateDistributor.is_active) {
+        if (
+          duplicatePriority &&
+          duplicatePriority.id !== duplicateDistributor.id
+        ) {
+          throw new ConflictException(
+            'Priority already exists for this group and product.',
+          );
+        }
+        // F-11: re-adding the same inactive configuration reactivates it.
+        return this.distributorProductPrioritiesRepository.update(
+          duplicateDistributor.id,
+          { is_active: true },
+        );
+      }
+      throw new ConflictException(
+        'Distributor product priority already exists for this distributor.',
+      );
+    }
 
     if (duplicatePriority) {
       throw new ConflictException(

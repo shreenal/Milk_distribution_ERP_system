@@ -193,7 +193,7 @@ describe("Client Trays UI", () => {
     expect(saveButton().disabled).toBe(true);
   });
 
-  it("T-121 Save sends every active Returned cell of both grids (edited or not) with the sheet's token", async () => {
+  it("T-121 Save sends only edited active Returned cells with the sheet's token (G3)", async () => {
     await renderPage();
     edit(0, 11, 1, "3");
     clickSave();
@@ -202,18 +202,13 @@ describe("Client Trays UI", () => {
     expect(sheetId).toBe(1);
     expect(expected).toBe(T0);
     expect(reconcile).toBeFalsy();
-    expect(entries).toHaveLength(3);
-    expect(entries).toEqual(
-      expect.arrayContaining([
-        { clientId: 10, trayTypeId: 1, category: "MILK", returned: 0 },
-        { clientId: 11, trayTypeId: 1, category: "MILK", returned: 3 },
-        { clientId: 10, trayTypeId: 1, category: "NON_MILK", returned: 0 },
-      ]),
-    );
+    expect(entries).toEqual([
+      { clientId: 11, trayTypeId: 1, category: "MILK", returned: 3 },
+    ]);
     expect(entries.some((e) => e.trayTypeId === 2)).toBe(false); // inactive tray type is never sent in normal mode
   });
 
-  it("T-122 a successful save takes the token from the response, reloads and shows a success toast; the next save uses the new token", async () => {
+    it("T-122 a successful save takes the token from the response, reloads and shows a success toast; a second save with no new edits reports nothing to save (G3)", async () => {
     await renderPage();
     edit(0, 10, 1, "3");
     clickSave();
@@ -223,8 +218,10 @@ describe("Client Trays UI", () => {
     );
     await waitFor(() => expect(cell(0, 10, "tray_1_returned").value).toBe("3"));
     clickSave();
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
-    expect(save.mock.calls[1][2]).toBe(T1);
+     expect(toastAdd).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Nothing to save" }),
+    );
+    expect(save).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -338,14 +335,14 @@ describe("Client Trays UI", () => {
       const [, entries, expected, reconcile] = save.mock.calls[0];
       expect(reconcile).toBe(true);
       expect(expected).toBe(T0);
-      expect(entries).toHaveLength(3);
-      expect(entries.every((e) => e.trayTypeId === 2)).toBe(true);
-      expect(entries).toContainEqual({
-        clientId: 10,
-        trayTypeId: 2,
-        category: "MILK",
-        returned: 2,
-      });
+        expect(entries).toEqual([
+        {
+          clientId: 10,
+          trayTypeId: 2,
+          category: "MILK",
+          returned: 2,
+        },
+      ]);
     });
 
     it("T-126b the toggle is hidden for a non-admin; with no inactive tray types the reconcile save reports 'Nothing to save'", async () => {

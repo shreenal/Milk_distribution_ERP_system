@@ -13,20 +13,23 @@ export const envValidationSchema = Joi.object({
   DB_IDLE_TIMEOUT_MS: Joi.number().default(30000),
   DB_STATEMENT_TIMEOUT_MS: Joi.number().default(15000),
 
-  SECRET: Joi.string().required(),
+  // SECURITY_AUDIT §5: the JWT signing secret needs at least 32 characters.
+  SECRET: Joi.string().min(32).required(),
   ACCESS_TOKEN_TTL: Joi.string().default('15m'),
   REFRESH_TOKEN_TTL_DAYS: Joi.number().default(7),
-  TRUST_PROXY_HOPS: Joi.number().default(1),
+  // B1: exact number of reverse proxies in front of the API (0 = direct).
+  TRUST_PROXY_HOPS: Joi.number().min(0).default(0),
   CORS_ORIGINS: Joi.string().required(),
 
-  // Refresh-token cookie. Same-site setups (e.g. localhost:5173 -> localhost:3000, or
-  // app.example.com -> api.example.com) use lax. Unrelated domains need none (forces Secure).
+  // C2: the web app and the API must run on the same site, so SameSite=lax.
+  // A cross-site setup needs REFRESH_COOKIE_SAMESITE=none (forces Secure).
   REFRESH_COOKIE_SAMESITE: Joi.string()
     .valid('lax', 'strict', 'none')
     .default('lax'),
-  REFRESH_COOKIE_SECURE: Joi.boolean().default(
-    Joi.ref('NODE_ENV', { adjust: (v: string) => v === 'production' }),
-  ),
+  // C1: Secure by default. Local development without HTTPS must opt out with
+  // REFRESH_COOKIE_SECURE=false (or run on localhost, which browsers treat as secure).
+  REFRESH_COOKIE_SECURE: Joi.boolean().default(true),
+  ENABLE_SWAGGER: Joi.boolean().default(false),
 
   REDIS_HOST: Joi.string().default('localhost'),
   REDIS_PORT: Joi.number().default(6379),

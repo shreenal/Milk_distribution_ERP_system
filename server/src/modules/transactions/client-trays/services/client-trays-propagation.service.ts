@@ -8,7 +8,11 @@ import { Prisma } from '../../../../generated/prisma/client.js';
 import { ClientTraysRepository } from '../client-trays.repository.js';
 import { TrayCalculationService } from '../../../../common/calculators/tray-calculation.service.js';
 import { WorkflowStateService } from '../../workflow/workflow-state.service.js';
-import { buildClientTrayKey } from '../../../../common/utils/client-tray-key.util.js';
+import {
+  buildClientTrayKey,
+  parseClientTrayKey,
+} from '../../../../common/utils/client-tray-key.util.js';
+import { recordChange } from '../../../../common/audit/change-audit.js';
 import {
   ReturnConflict,
   type ClientTrayLedgerLine,
@@ -59,7 +63,11 @@ export class ClientTraysPropagationService {
     let steps = 0;
 
     while (currentSheetId !== null) {
-      await this.cascadeOpeningBalance(currentSheetId, tx);
+      await this.cascadeOpeningBalance(
+        currentSheetId,
+        tx,
+        startSheet.order_paper_id,
+      );
       steps++;
 
       const sheet = await this.clientTraysRepository.findSheetById(
@@ -90,6 +98,11 @@ export class ClientTraysPropagationService {
 
     if (!sheet) {
       throw new NotFoundException(`Order sheet ${sheetId} not found`);
+    }
+
+    // B10 / F-03: a no-operation sheet keeps its historical ledger untouched.
+    if (sheet.no_operation) {
+      return;
     }
 
     const sheetItems = await this.clientTraysRepository.getSheetItems(
@@ -185,10 +198,16 @@ export class ClientTraysPropagationService {
   private async cascadeOpeningBalance(
     sheetId: number,
     tx: Prisma.TransactionClient,
+    triggerPaperId: number,
   ): Promise<void> {
     const sheet = await this.clientTraysRepository.findSheetById(sheetId, tx);
     if (!sheet) {
       throw new NotFoundException(`Order sheet ${sheetId} not found`);
+    }
+
+    // B10 / F-03: skip no-operation sheets during a cascade.
+    if (sheet.no_operation) {
+      return;
     }
 
     const existingTransactions =
@@ -243,6 +262,8 @@ export class ClientTraysPropagationService {
       return;
     }
 
+    const changedRows = this.changedLedgerRows(existingTransactions, lines);
+
     await this.clientTraysRepository.replaceTrayTransactions(
       sheetId,
       lines.map((line) =>
@@ -250,6 +271,101 @@ export class ClientTraysPropagationService {
       ),
       tx,
     );
+
+    // HI Q3: a cascade that changes a FINALIZED paper's ledger writes an audit
+    // row in the same transaction, with the trigger paper id and the changed
+    // rows (before and after). The outbox row alone is not enough for a
+    // closed day.
+    if (this.workflowState.isFinalized(sheet.order_paper.status)) {
+      await recordChange(tx, {
+        entity: 'order_sheet',
+        entityId: sheetId,
+        paperId: triggerPaperId,
+        action: 'CLIENT_TRAYS_FINALIZED_LEDGER_CHANGED',
+        details: {
+          triggerPaperId,
+          sheetId,
+          finalizedPaperId: sheet.order_paper_id,
+          changedRows,
+        },
+      });
+    }
+  }
+
+  /** HI Q3: the rows that differ between the stored ledger and the new lines. */
+  private changedLedgerRows(
+    stored: Awaited<ReturnType<ClientTraysRepository['getTrayTransactions']>>,
+    lines: ClientTrayLedgerLine[],
+  ) {
+    const storedByKey = new Map(
+      stored.map((row) => [
+        buildClientTrayKey({
+          clientId: row.client_id,
+          trayTypeId: row.tray_type_id,
+          category: row.category,
+        }),
+        row,
+      ]),
+    );
+    const linesByKey = new Map(
+      lines.map((line) => [buildClientTrayKey(line), line]),
+    );
+    const keys = new Set([...storedByKey.keys(), ...linesByKey.keys()]);
+    const changed: {
+      clientId: number;
+      trayTypeId: number;
+      category: string;
+      before: {
+        opening: number;
+        taken: number;
+        returned: number;
+        closing: number;
+      } | null;
+      after: {
+        opening: number;
+        taken: number;
+        returned: number;
+        closing: number;
+      } | null;
+    }[] = [];
+
+    for (const key of keys) {
+      const row = storedByKey.get(key);
+      const line = linesByKey.get(key);
+      const unchanged =
+        row !== undefined &&
+        line !== undefined &&
+        row.opening_balance === line.opening &&
+        row.trays_taken === line.taken &&
+        row.trays_returned === line.returned &&
+        row.closing_balance === line.closing;
+      if (unchanged) continue;
+
+      const { clientId, trayTypeId, category } = parseClientTrayKey(key);
+      changed.push({
+        clientId,
+        trayTypeId,
+        category,
+        before: row
+          ? {
+              opening: row.opening_balance,
+              taken: row.trays_taken,
+              returned: row.trays_returned,
+              closing: row.closing_balance,
+            }
+          : null,
+        after: line
+          ? {
+              opening: line.opening,
+              taken: line.taken,
+              returned: line.returned,
+              closing: line.closing,
+            }
+          : null,
+      });
+    }
+
+    return changed;
   }
 
   // Same comparison as ClientTraysService.isLedgerUnchanged (CT-5.14): same
@@ -489,7 +605,7 @@ export class ClientTraysPropagationService {
       }
 
       while (currentSheetId !== null) {
-        await this.cascadeOpeningBalance(currentSheetId, tx);
+        await this.cascadeOpeningBalance(currentSheetId, tx, paperId);
         steps++;
 
         const sheet = await this.clientTraysRepository.findSheetById(

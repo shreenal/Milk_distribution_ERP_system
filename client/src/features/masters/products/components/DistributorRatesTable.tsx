@@ -299,6 +299,13 @@ export default function DistributorRatesTable({
           );
 
           const isExpired = isRateExpired(item.effective_to);
+           const statusLabel = !item.is_active
+            ? "Inactive"
+            : isCurrent
+              ? "Current"
+              : isExpired
+                ? "Expired"
+                : "Future";
 
           return (
             <MasterTableRow
@@ -326,10 +333,8 @@ export default function DistributorRatesTable({
 
               <MasterTableCell align="center">
                 <MasterStatusBadge
-                  active={isCurrent}
-                  label={
-                    isCurrent ? "Current" : isExpired ? "Expired" : "Future"
-                  }
+                  active={item.is_active && isCurrent}
+                  label={statusLabel}
                 />
               </MasterTableCell>
 

@@ -92,6 +92,8 @@ export default function ProductModal({
   useEffect(() => {
     if (isOpen && product) {
       reset({
+        name: product.name,
+        hsn_code: product.hsn_code ?? undefined,
         brand_id: product.brand_id,
         product_group_id: product.product_group_id,
         product_type_id: product.product_type_id || undefined,
@@ -106,6 +108,8 @@ export default function ProductModal({
       });
     } else {
       reset({
+        name: "",
+        hsn_code: undefined,
         gst_percentage: 0,
         is_active: true,
       });
@@ -116,6 +120,7 @@ export default function ProductModal({
     // null (not undefined) so clearing a type actually reaches the backend.
     const payload = {
       ...data,
+      hsn_code: data.hsn_code?.trim() ? data.hsn_code.trim() : null,
       product_type_id: data.product_type_id ?? null,
       packaging_type_id: isMilkGroup ? null : (data.packaging_type_id ?? null),
     };
@@ -158,6 +163,38 @@ export default function ProductModal({
             <div className="p-4">
               <FieldSet>
                 <FieldGroup>
+                  {/* Product Name */}
+                  <MasterField
+                    label="Product Name"
+                    htmlFor="product-name"
+                    required
+                    error={errors.name?.message}
+                  >
+                    <Input
+                      id="product-name"
+                      maxLength={120}
+                      placeholder="e.g., Govind Cow Milk Pouch 500ML"
+                      {...register("name")}
+                      aria-invalid={!!errors.name}
+                    />
+                  </MasterField>
+
+                  {/* HSN Code */}
+                  <MasterField
+                    label="HSN Code"
+                    htmlFor="product-hsn-code"
+                    error={errors.hsn_code?.message}
+                    description="Optional GST classification. 4, 6 or 8 digits. Many products can share one HSN."
+                  >
+                    <Input
+                      id="product-hsn-code"
+                      inputMode="numeric"
+                      maxLength={8}
+                      placeholder="e.g., 0401"
+                      {...register("hsn_code")}
+                      aria-invalid={!!errors.hsn_code}
+                    />
+                  </MasterField>
                   {/* Brand ID */}
                   <Controller
                     name="brand_id"

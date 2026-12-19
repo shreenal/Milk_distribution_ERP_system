@@ -37,9 +37,10 @@ export class RolesGuard implements CanActivate {
 
     const user = request.user;
 
-    return (
-      roleHierarchy[user.role] >=
-      Math.max(...requiredRoles.map((role) => roleHierarchy[role]))
+    // A2 / F-01: any listed role passes. A higher role also passes through the
+    // hierarchy, so @Roles('EMPLOYEE', 'ADMIN') allows both EMPLOYEE and ADMIN.
+    return requiredRoles.some(
+      (role) => roleHierarchy[user.role] >= roleHierarchy[role],
     );
   }
 }

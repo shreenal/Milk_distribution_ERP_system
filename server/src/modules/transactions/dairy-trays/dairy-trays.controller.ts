@@ -5,6 +5,7 @@ import {
   HttpCode,
   Param,
   Post,
+  Req,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
@@ -52,8 +53,11 @@ export class DairyTraysController {
   saveDairyTrayEntries(
     @Param('paperId', ParseIdPipe) paperId: number,
     @Body() dto: SaveDairyTrayEntriesDto,
+    @Req() req: { user: { id: number } },
   ) {
-    return this.dairyTraysService.saveDairyTrayEntries(paperId, dto);
+    return this.dairyTraysService.saveDairyTrayEntries(paperId, dto, {
+      actorId: req.user.id,
+    });
   }
 
   // DT-5.11: administrative reconciliation of inactive vehicles / tray types.
@@ -67,9 +71,11 @@ export class DairyTraysController {
   reconcileInactive(
     @Param('paperId', ParseIdPipe) paperId: number,
     @Body() dto: SaveDairyTrayEntriesDto,
+    @Req() req: { user: { id: number } },
   ) {
     return this.dairyTraysService.saveDairyTrayEntries(paperId, dto, {
       reconcileInactive: true,
+      actorId: req.user.id,
     });
   }
 }

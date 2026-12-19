@@ -49,9 +49,12 @@ export function ProcurementRulesSection({
   const updateProcurementRule = useUpdateProcurementRule(product.id);
   const deleteProcurementRule = useDeleteProcurementRule(product.id);
 
-  // Only distributors without a rule for this brand/group/category can be added.
+    // Only distributors without an active rule for this brand/group/category can
+  // be added. Adding an inactive one reactivates it (F-11).
   const configuredDistributorIds = new Set(
-    procurementRules.map((rule) => rule.distributor_id),
+    procurementRules
+      .filter((rule) => rule.is_active)
+      .map((rule) => rule.distributor_id),
   );
 
   const availableDistributors = distributors.filter(

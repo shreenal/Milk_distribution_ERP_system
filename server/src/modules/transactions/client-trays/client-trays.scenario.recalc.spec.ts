@@ -1,6 +1,6 @@
 /**
  * Client Trays – recalculation and propagation.
- * Scenarios: T-70 .. T-82, T-154, T-155, T-156 (T-83 lives in client-trays.scenario.paper.spec.ts)
+ * Scenarios: T-70 .. T-82, T-154, T-155, T-156, T-163, T-164 (T-83 lives in client-trays.scenario.paper.spec.ts)
  * (spec: CT-6.3, CT-6.6, CT-8.6, CT-10.x, CT-11.5, CT-12.x, CT-14.4, OD-6.13, PA-6.3)
  *
  * The queue / relay are stubbed by the harness (no Redis). Where a scenario needs the background
@@ -252,6 +252,71 @@ describe('Client Trays recalculation and propagation', () => {
       (await ctx.db.order_paper.findUniqueOrThrow({ where: { id: l.paperId } }))
         .status,
     ).toBe('FINALIZED');
+  });
+
+  it('T-163 [service seam] a cascade that changes a FINALIZED sheet writes one CLIENT_TRAYS_FINALIZED_LEDGER_CHANGED audit row with the trigger paper id and the changed rows (HI Q3)', async () => {
+    const s = await base(5);
+    const [c] = s.clients;
+    const l = await later(s.group, 1);
+    await seedLedger(ctx, l.sheetId, c.id, tt(ctx), {
+      opening: 0,
+      taken: 2,
+      returned: 1,
+      closing: 1,
+    });
+    await ctx.setStatus(l, 'FINALIZED');
+    expect((await cascade(s.sheet.sheetId)).done).toBe(true);
+    const audit = await ctx.db.change_audit_log.findMany({
+      where: {
+        entity: 'order_sheet',
+        entity_id: l.sheetId,
+        action: 'CLIENT_TRAYS_FINALIZED_LEDGER_CHANGED',
+      },
+    });
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({
+      order_paper_id: s.sheet.paperId,
+      user_id: null,
+    });
+    expect(audit[0].details).toMatchObject({
+      triggerPaperId: s.sheet.paperId,
+      sheetId: l.sheetId,
+      finalizedPaperId: l.paperId,
+      changedRows: [
+        {
+          clientId: c.id,
+          trayTypeId: tt(ctx),
+          category: 'MILK',
+          before: { opening: 0, taken: 2, returned: 1, closing: 1 },
+          after: { opening: 5, taken: 2, returned: 1, closing: 6 },
+        },
+      ],
+    });
+  });
+
+  it('T-164 [service seam] a cascade over a non-FINALIZED sheet, or one that changes nothing, writes no Q3 audit row', async () => {
+    const s = await base(5);
+    const [c] = s.clients;
+    const l = await later(s.group, 1);
+    await seedLedger(ctx, l.sheetId, c.id, tt(ctx), {
+      opening: 0,
+      taken: 2,
+      returned: 1,
+      closing: 1,
+    });
+    const count = () =>
+      ctx.db.change_audit_log.count({
+        where: {
+          entity: 'order_sheet',
+          entity_id: l.sheetId,
+          action: 'CLIENT_TRAYS_FINALIZED_LEDGER_CHANGED',
+        },
+      });
+    await cascade(s.sheet.sheetId); // NIGHT_SUBMITTED: changed, no audit row
+    expect(await count()).toBe(0);
+    await ctx.setStatus(l, 'FINALIZED');
+    await cascade(s.sheet.sheetId); // unchanged: no audit row
+    expect(await count()).toBe(0);
   });
 
   it('T-77 [service seam] a cascade creates carry-forward lines (return 0) on later sheets, across gaps', async () => {

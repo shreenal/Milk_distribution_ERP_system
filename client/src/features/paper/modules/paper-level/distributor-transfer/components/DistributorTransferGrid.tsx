@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import {
   AllCommunityModule,
   ModuleRegistry,
@@ -43,7 +44,7 @@ export function DistributorTransferGrid({
   columns,
   rows,
 }: DistributorTransferGridProps) {
-  const columnDefs = buildColumnDefs(columns);
+  const columnDefs = useMemo(() => buildColumnDefs(columns), [columns]);
 
   return (
     <div className="ag-theme-quartz h-full w-full">

@@ -19,11 +19,7 @@ import {
 import { OrdersBuilder } from './order.builder.js';
 import { WorkflowBuilder } from '../workflow/workflow.builder.js';
 import { OrdersValidationService } from './services/orders-validation.service.js';
-import {
-  OrderPaperStatus,
-  Prisma,
-  SupplyCategory,
-} from '../../../generated/prisma/client.js';
+import { Prisma, SupplyCategory } from '../../../generated/prisma/client.js';
 import {
   STALE_DATA_MESSAGE,
   ERROR_MESSAGES,
@@ -40,6 +36,7 @@ import {
   DEPENDENCY_TRIGGERS,
 } from '../dependencies/dependency.constant.js';
 import { runSerializableTransaction } from '../../../common/transactions/transaction-runner.js';
+import { recordChange } from '../../../common/audit/change-audit.js';
 import { optimisticConcurrency } from '../../../common/transactions/optimistic-concurrency.service.js';
 
 @Injectable()
@@ -59,6 +56,15 @@ export class OrdersService {
 
   async getAvailableProducts(category: SupplyCategory) {
     return this.ordersRepository.findAvailableProducts(category);
+  }
+
+  // B10: a no-operation route rejects every edit.
+  private assertNotNoOperation(sheet: { no_operation: boolean }): void {
+    if (sheet.no_operation) {
+      throw new BadRequestException(
+        'This route is marked as no-operation. Unmark it before editing.',
+      );
+    }
   }
 
   private parseExpected(expected: string | null): Date | null {
@@ -135,9 +141,7 @@ export class OrdersService {
 
         const itemsUpdatedAt = sheet.order_items_updated_at;
 
-        const morningEntrySaved =
-          sheet.order_paper.status === OrderPaperStatus.NIGHT_SUBMITTED &&
-          sheet.order_morning_entry_saved_at !== null;
+        const morningEntrySaved = sheet.order_morning_entry_saved_at !== null;
 
         const orderBilling = this.ordersBuilder.buildOrderBillingSection(
           {
@@ -159,16 +163,32 @@ export class OrdersService {
     );
   }
 
-  async getSheetItemsService(sheetId: number) {
+  async getSheetItemsService(sheetId: number, role = 'EMPLOYEE') {
     const sheet = await this.ordersRepository.findSheetById(sheetId);
     if (!sheet) throw new NotFoundException(ERROR_MESSAGES.SHEET_NOT_FOUND);
-    return this.ordersRepository.getSheetItems(sheetId);
+    const items = await this.ordersRepository.getSheetItems(sheetId);
+    if (role === 'ADMIN') return items;
+    // B6: rates and bill amounts are hidden from non-ADMIN callers.
+    return items.map((item) => ({
+      ...item,
+      night_selling_rate: 0,
+      night_bill_amount: 0,
+      final_selling_rate: 0,
+      final_taxable_amount: 0,
+      final_gst_amount: 0,
+      final_bill_amount: 0,
+    }));
   }
 
-  async addProductToSheet(sheetId: number, dto: AddProductDto) {
+  async addProductToSheet(
+    sheetId: number,
+    dto: AddProductDto,
+    actorId: number | null = null,
+  ) {
     await runSerializableTransaction(this.prisma, async (tx) => {
       const sheet = await this.ordersRepository.findSheetById(sheetId, tx);
       if (!sheet) throw new NotFoundException(ERROR_MESSAGES.SHEET_NOT_FOUND);
+      this.assertNotNoOperation(sheet);
 
       if (!this.workflowState.canEditNightEntries(sheet.order_paper.status)) {
         throw new BadRequestException(
@@ -194,6 +214,14 @@ export class OrdersService {
         { order_sheet_id: sheetId, product_id: dto.productId },
         tx,
       );
+      await recordChange(tx, {
+        entity: 'order_sheet',
+        entityId: sheetId,
+        paperId: sheet.order_paper_id,
+        action: 'ORDER_PRODUCT_ADDED',
+        userId: actorId,
+        details: { productId: dto.productId },
+      });
     });
 
     // Full sheet response carries the new itemsUpdatedAt.
@@ -204,10 +232,12 @@ export class OrdersService {
     sheetId: number,
     productId: number,
     expectedUpdatedAt: string | null,
+    actorId: number | null = null,
   ) {
     await runSerializableTransaction(this.prisma, async (tx) => {
       const sheet = await this.ordersRepository.findSheetById(sheetId, tx);
       if (!sheet) throw new NotFoundException(ERROR_MESSAGES.SHEET_NOT_FOUND);
+      this.assertNotNoOperation(sheet);
 
       if (!this.workflowState.canEditNightEntries(sheet.order_paper.status)) {
         throw new BadRequestException(
@@ -253,6 +283,14 @@ export class OrdersService {
       if (link.count === 0 && lines.count === 0) {
         throw new BadRequestException('Product not found in this sheet');
       }
+      await recordChange(tx, {
+        entity: 'order_sheet',
+        entityId: sheetId,
+        paperId: sheet.order_paper_id,
+        action: 'ORDER_PRODUCT_REMOVED',
+        userId: actorId,
+        details: { productId },
+      });
     });
 
     return this.getSheetService(sheetId);
@@ -262,6 +300,7 @@ export class OrdersService {
     sheetId: number,
     entries: SaveNightEntriesDto[],
     expectedUpdatedAt: string | null,
+    actorId: number | null = null,
   ) {
     try {
       const effective = entries.filter(
@@ -278,6 +317,7 @@ export class OrdersService {
       await runSerializableTransaction(this.prisma, async (tx) => {
         const sheet = await this.ordersRepository.findSheetById(sheetId, tx);
         if (!sheet) throw new NotFoundException(ERROR_MESSAGES.SHEET_NOT_FOUND);
+        this.assertNotNoOperation(sheet);
 
         if (!this.workflowState.canEditNightEntries(sheet.order_paper.status)) {
           throw new BadRequestException(
@@ -352,6 +392,21 @@ export class OrdersService {
           trayRules,
           existingItemMap,
         );
+        // D1: every real save of Orders writes an audit row.
+        await recordChange(tx, {
+          entity: 'order_sheet',
+          entityId: sheetId,
+          paperId: sheet.order_paper_id,
+          action: 'ORDERS_NIGHT_SAVED',
+          userId: actorId,
+          details: {
+            entries: processed.map((e) => ({
+              clientId: e.clientId,
+              productId: e.productId,
+              orderedQty: Number(e.orderedQty),
+            })),
+          },
+        });
 
         await this.dependencyOrchestrator.execute(
           DEPENDENCY_MODULES.ORDERS,
@@ -385,6 +440,7 @@ export class OrdersService {
     sheetId: number,
     entries: SaveMorningEntriesDto[],
     expectedUpdatedAt: string | null,
+    actorId: number | null = null,
   ) {
     try {
       if (!sheetId || sheetId <= 0) {
@@ -407,6 +463,7 @@ export class OrdersService {
       await runSerializableTransaction(this.prisma, async (tx) => {
         const sheet = await this.ordersRepository.findSheetById(sheetId, tx);
         if (!sheet) throw new NotFoundException(ERROR_MESSAGES.SHEET_NOT_FOUND);
+        this.assertNotNoOperation(sheet);
 
         const status = sheet.order_paper.status;
         if (!this.workflowState.canEditMorningEntries(status)) {
@@ -451,7 +508,7 @@ export class OrdersService {
 
         if (newLines.length > 0) {
           // OD-7.11
-          if (status !== OrderPaperStatus.NIGHT_SUBMITTED) {
+          if (!this.workflowState.allowsNewLinesOnMorningSave(status)) {
             throw new BadRequestException(
               ERROR_MESSAGES.NEW_LINE_NOT_ALLOWED_WHEN_REOPENED,
             );
@@ -481,6 +538,21 @@ export class OrdersService {
           existingItemMap,
         );
         await this.ordersRepository.markOrderMorningEntrySaved(sheetId, tx);
+        // D1: every real save of Orders writes an audit row.
+        await recordChange(tx, {
+          entity: 'order_sheet',
+          entityId: sheetId,
+          paperId: sheet.order_paper_id,
+          action: 'ORDERS_MORNING_SAVED',
+          userId: actorId,
+          details: {
+            entries: effective.map((e) => ({
+              clientId: e.clientId,
+              productId: e.productId,
+              deliveredQty: Number(e.deliveredQty),
+            })),
+          },
+        });
 
         await this.dependencyOrchestrator.execute(
           DEPENDENCY_MODULES.ORDERS,

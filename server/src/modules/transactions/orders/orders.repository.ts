@@ -36,6 +36,17 @@ export class OrdersRepository {
     });
   }
 
+  async findSheetsByIds(
+    sheetIds: number[],
+    db: PrismaOrTransaction = this.prisma,
+  ) {
+    if (sheetIds.length === 0) return [];
+    return db.order_sheet.findMany({
+      where: { id: { in: sheetIds } },
+      select: { id: true, no_operation: true },
+    });
+  }
+
   async getClientsForSheetDisplay(
     sheetId: number,
     groupId: number,
@@ -271,6 +282,7 @@ export class OrdersRepository {
         product_id: true,
         master_product: {
           select: {
+            name: true,
             code: true,
           },
         },
@@ -294,6 +306,7 @@ export class OrdersRepository {
         product_id: true,
         master_product: {
           select: {
+            name: true,
             code: true,
           },
         },
@@ -757,7 +770,9 @@ export class OrdersRepository {
   ) {
     return db.order_sheet_items.findMany({
       where: {
-        order_sheet: { order_paper_id: paperId },
+        // F-13: no-operation sheets are excluded and read-only, so their lines
+        // are never repriced.
+        order_sheet: { order_paper_id: paperId, no_operation: false },
         delivered_qty: { gt: 0 },
       },
       select: {

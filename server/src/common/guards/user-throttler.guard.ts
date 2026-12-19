@@ -11,6 +11,7 @@ import type {
   ThrottlerModuleOptions,
   ThrottlerStorage,
 } from '@nestjs/throttler';
+import { setCachedAuthPayload } from '../auth/request-auth.js';
 
 @Injectable()
 export class UserThrottlerGuard extends ThrottlerGuard {
@@ -29,12 +30,17 @@ export class UserThrottlerGuard extends ThrottlerGuard {
     const authorization = headers?.authorization;
 
     if (authorization?.startsWith('Bearer ')) {
+      const token = authorization.slice(7);
       try {
-        const payload = this.jwt.verify<{ sub?: number }>(
-          authorization.slice(7),
-        );
+        const payload = this.jwt.verify<{
+          sub?: number;
+          username?: string;
+          role?: string;
+        }>(token);
 
         if (payload?.sub) {
+          // G2: the auth guard reuses this result instead of verifying again.
+          setCachedAuthPayload(req, token, payload);
           return Promise.resolve(`user:${payload.sub}`);
         }
       } catch {
@@ -42,12 +48,10 @@ export class UserThrottlerGuard extends ThrottlerGuard {
       }
     }
 
-    // SEC-3: use the socket address, not req.ip. req.ip follows the
-    // X-Forwarded-For header when a proxy is trusted, and a client can set that
-    // header. Then each request would get a fresh rate-limit bucket and the
-    // login limit would not hold.
-    const socket = (req as { socket?: { remoteAddress?: unknown } }).socket;
-    const ip = socket?.remoteAddress;
-    return Promise.resolve(typeof ip === 'string' ? ip : 'unknown');
+    // B1: key on req.ip. The proxy trust is set to the exact number of proxies
+    // (TRUST_PROXY_HOPS), so Express only takes the client address from
+    // X-Forwarded-For when a trusted proxy added it.
+    const ip = req.ip;
+    return Promise.resolve(typeof ip === 'string' && ip ? ip : 'unknown');
   }
 }

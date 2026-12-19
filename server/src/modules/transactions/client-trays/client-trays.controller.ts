@@ -4,6 +4,7 @@ import {
   HttpCode,
   Param,
   Post,
+  Req,
   Body,
   UseGuards,
   UseInterceptors,
@@ -45,11 +46,13 @@ export class ClientTraysController {
     sheetId: number,
 
     @Body() dto: SaveTrayEntriesRequestDto,
+    @Req() req: { user: { id: number } },
   ) {
     return this.clienttraysService.saveTrayEntriesService(
       sheetId,
       dto.entries,
       dto.expectedUpdatedAt,
+      { actorId: req.user.id },
     );
   }
 
@@ -66,12 +69,13 @@ export class ClientTraysController {
     sheetId: number,
 
     @Body() dto: SaveTrayEntriesRequestDto,
+    @Req() req: { user: { id: number } },
   ) {
     return this.clienttraysService.saveTrayEntriesService(
       sheetId,
       dto.entries,
       dto.expectedUpdatedAt,
-      { reconcileInactive: true },
+      { reconcileInactive: true, actorId: req.user.id },
     );
   }
 

@@ -178,19 +178,12 @@ describe('Cash Settlement – route expenses', () => {
     expect(await cs().expenses(s.paperId)).toHaveLength(2);
   });
 
-  it('S-68 amount 0.011 is stored as 0.01; sending the same payload again is a no-op', async () => {
+  it('S-68 amount 0.011 is rejected with 400 and not stored (F-08 / CS-5.5)', async () => {
     const s = await cs().scene();
     const [a] = s.routes;
-    const line = (
-      await cs().seed('expenses', s.paperId, [
-        expense(a.sheetId, s.type.id, 0.011),
-      ])
-    ).routeExpenses[0];
-    expect(Number((await cs().expenses(s.paperId))[0].amount)).toBe(0.01);
-    const again = ok(
-      await save(s.paperId, [expense(a.sheetId, s.type.id, 0.011, line.id)]),
-    );
-    expect(again.changed).toBe(false);
+    const res = await save(s.paperId, [expense(a.sheetId, s.type.id, 0.011)]);
+    expect(res.status).toBe(400);
+    expect(await cs().expenses(s.paperId)).toHaveLength(0);
   });
 
   it('S-69 a saved line whose type was deactivated later keeps saving, amount changes included (DQ1)', async () => {
@@ -259,6 +252,25 @@ describe('Cash Settlement – route expenses', () => {
     expect(body.routeDenominations.map((r: any) => r.sheetId)).toContain(
       a.sheetId,
     );
+  });
+
+  it('S-162 a legacy expense on a no-operation sheet cannot be deleted (G-5, B10, F-04)', async () => {
+    const s = await cs().scene();
+    const [a] = s.routes;
+    const line = (
+      await cs().seed('expenses', s.paperId, [
+        expense(a.sheetId, s.type.id, 10),
+      ])
+    ).routeExpenses[0];
+    await ctx.db.order_sheet.update({
+      where: { id: a.sheetId },
+      data: { no_operation: true },
+    });
+    const res = await save(s.paperId, [], { deletedExpenseIds: [line.id] });
+    expect(res.status).toBe(400);
+    expect(res.body.details).toEqual(expect.any(Array));
+    expect(res.body.details.length).toBeGreaterThan(0);
+    expect(await cs().expenses(s.paperId)).toHaveLength(1);
   });
 
   it('S-71 an expense on a route of an inactive group is saved and makes the route visible', async () => {
