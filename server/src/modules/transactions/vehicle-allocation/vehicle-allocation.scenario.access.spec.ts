@@ -111,7 +111,7 @@ describe('Vehicle Allocation access & request shape', () => {
     ).toBe(401);
   });
 
-  it('V-04 11th save in 60 s → 429; 11th reconcile → 429 (own counter); another user unaffected', async () => {
+  it('V-04 61st save in 60 s → 429; 61st reconcile → 429 (own counter); another user unaffected', async () => {
     const t = await createOrdersTestContext({ throttle: true });
     try {
       const tapi = vaApi(t);
@@ -121,11 +121,11 @@ describe('Vehicle Allocation access & request shape', () => {
         tapi.save(s.paperId, [], null, { token: tok });
       const rec = (tok: string) =>
         tapi.reconcile(s.paperId, null, { token: tok });
-      for (let i = 1; i <= 10; i++)
+      for (let i = 1; i <= 60; i++)
         expect((await save(t.tokens.emp)).status, `save ${i}`).toBe(200);
       expect((await save(t.tokens.emp)).status).toBe(429);
       expect((await save(t.tokens.admin)).status).toBe(200);
-      for (let i = 1; i <= 10; i++)
+      for (let i = 1; i <= 60; i++)
         expect((await rec(t.tokens.emp)).status, `reconcile ${i}`).toBe(200);
       expect((await rec(t.tokens.emp)).status).toBe(429);
       expect((await rec(t.tokens.admin)).status).toBe(200);

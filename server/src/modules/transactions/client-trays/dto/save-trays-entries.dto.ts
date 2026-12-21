@@ -1,47 +1,30 @@
-// trays/dto/save-trays-entries.dto.ts
-import { Transform, Type } from 'class-transformer';
-import {
-  ArrayMaxSize,
-  ArrayMinSize,
-  IsArray,
-  IsEnum,
-  IsInt,
-  Max,
-  Min,
-  ValidateNested,
-} from 'class-validator';
+import { IsEnum } from 'class-validator';
 import { SupplyCategory } from '../../../../generated/prisma/client.js';
 import { MAX_RETURNED_TRAYS } from '../client-trays.constants.js';
 import { ExpectedUpdatedAt } from '../../../../common/dto/expected-updated-at.decorator.js';
+import {
+  EntityId,
+  NoteCount,
+  SaveArray,
+} from '../../../../common/dto/save-field.decorators.js';
 
 export class SaveTrayReturnDto {
-  @IsInt()
-  @Min(1)
+  @EntityId()
   clientId!: number;
 
-  @IsInt()
-  @Min(1)
+  @EntityId()
   trayTypeId!: number;
 
   @IsEnum(SupplyCategory)
   category!: SupplyCategory;
 
   // B8: blank or null means 0, the same as an explicit 0.
-  @Transform(({ value }: { value: unknown }) =>
-    value === '' || value === null ? 0 : value,
-  )
-  @IsInt()
-  @Min(0)
-  @Max(MAX_RETURNED_TRAYS)
+  @NoteCount(MAX_RETURNED_TRAYS)
   returned!: number; // ✓ ONLY operator-entered field
 }
 
 export class SaveTrayEntriesRequestDto {
-  @IsArray()
-  @ArrayMinSize(1)
-  @ArrayMaxSize(5000)
-  @ValidateNested({ each: true })
-  @Type(() => SaveTrayReturnDto)
+  @SaveArray(() => SaveTrayReturnDto, { min: 1, max: 5000 })
   entries!: SaveTrayReturnDto[];
 
   // Decision 15: mandatory. Only an explicit null is allowed, and only for

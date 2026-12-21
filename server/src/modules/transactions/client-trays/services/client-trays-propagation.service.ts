@@ -13,6 +13,8 @@ import {
   parseClientTrayKey,
 } from '../../../../common/utils/client-tray-key.util.js';
 import { recordChange } from '../../../../common/audit/change-audit.js';
+import { AUDIT_ACTIONS } from '../../../../common/audit/audit-actions.constants.js';
+import { isDerivedLedgerUnchanged } from '../../../../common/transactions/strategies/derived-ledger.strategy.js';
 import {
   ReturnConflict,
   type ClientTrayLedgerLine,
@@ -281,7 +283,7 @@ export class ClientTraysPropagationService {
         entity: 'order_sheet',
         entityId: sheetId,
         paperId: triggerPaperId,
-        action: 'CLIENT_TRAYS_FINALIZED_LEDGER_CHANGED',
+        action: AUDIT_ACTIONS.CLIENT_TRAYS_FINALIZED_LEDGER_CHANGED,
         details: {
           triggerPaperId,
           sheetId,
@@ -374,32 +376,22 @@ export class ClientTraysPropagationService {
     stored: Awaited<ReturnType<ClientTraysRepository['getTrayTransactions']>>,
     lines: ClientTrayLedgerLine[],
   ): boolean {
-    if (stored.length !== lines.length) {
-      return false;
-    }
-
-    const storedByKey = new Map(
-      stored.map((row) => [
+    return isDerivedLedgerUnchanged(
+      stored,
+      lines,
+      (row) =>
         buildClientTrayKey({
           clientId: row.client_id,
           trayTypeId: row.tray_type_id,
           category: row.category,
         }),
-        row,
-      ]),
-    );
-
-    return lines.every((line) => {
-      const row = storedByKey.get(buildClientTrayKey(line));
-
-      return (
-        row !== undefined &&
+      (line) => buildClientTrayKey(line),
+      (row, line) =>
         row.opening_balance === line.opening &&
         row.trays_taken === line.taken &&
         row.trays_returned === line.returned &&
-        row.closing_balance === line.closing
-      );
-    });
+        row.closing_balance === line.closing,
+    );
   }
 
   /**
@@ -516,6 +508,7 @@ export class ClientTraysPropagationService {
 
     throw new ConflictException({
       message: CLIENT_TRAY_ERROR_MESSAGES.RETURN_DISCREPANCY,
+      code: 'RETURN_CONFLICT',
       details: conflicts.map((c) =>
         CLIENT_TRAY_ERROR_MESSAGES.RETURN_DISCREPANCY_DETAIL(
           date,

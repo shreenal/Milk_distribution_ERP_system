@@ -167,41 +167,6 @@ export class PurchaseRepository {
     });
   }
 
-  async findVehicles(db: PrismaOrTransaction = this.prisma) {
-    return db.master_vehicle.findMany({
-      where: {
-        is_active: true,
-      },
-
-      orderBy: {
-        id: 'asc',
-      },
-    });
-  }
-
-  async findDistributorProcurementRules(db: PrismaOrTransaction = this.prisma) {
-    return db.distributor_procurement_rule.findMany({
-      where: {
-        is_active: true,
-      },
-
-      include: {
-        master_distributor: true,
-
-        master_brand: true,
-
-        master_product_group: true,
-      },
-
-      orderBy: [
-        { distributor_id: 'asc' },
-        { category: 'asc' },
-        { brand_id: 'asc' },
-        { product_group_id: 'asc' },
-      ],
-    });
-  }
-
   async findVehicleAllocationsByPaperId(
     paperId: number,
     db: PrismaOrTransaction = this.prisma,
@@ -246,94 +211,6 @@ export class PurchaseRepository {
         { vehicle_id: 'asc' },
         { product_id: 'asc' },
       ],
-    });
-  }
-
-  async findVehicleAllocationPapersForOrderPaper(
-    orderPaperId: number,
-    db: PrismaOrTransaction = this.prisma,
-  ) {
-    return db.vehicle_allocation_paper.findMany({
-      where: {
-        order_paper_id: orderPaperId,
-      },
-    });
-  }
-
-  async findProductLinkRateForDate(
-    productLinkId: number,
-    effectiveDate: Date,
-    db: PrismaOrTransaction = this.prisma,
-  ) {
-    return db.distributor_product_rate.findFirst({
-      where: {
-        product_link_id: productLinkId,
-        is_active: true,
-        effective_from: {
-          lte: effectiveDate,
-        },
-        OR: [{ effective_to: null }, { effective_to: { gte: effectiveDate } }],
-      },
-      orderBy: {
-        effective_from: 'desc',
-      },
-    });
-  }
-
-  async getProductLink(
-    distributorId: number,
-    productId: number,
-    db: PrismaOrTransaction = this.prisma,
-    activeOnly = false,
-  ) {
-    return db.master_product_link.findUnique({
-      where: {
-        distributor_id_product_id: {
-          distributor_id: distributorId,
-          product_id: productId,
-        },
-        ...(activeOnly ? { is_active: true } : {}),
-      },
-      select: {
-        id: true,
-        distributor_id: true,
-        product_id: true,
-        is_active: true,
-      },
-    });
-  }
-
-  async findPurchaseRateForDistributorProduct(
-    distributorId: number,
-    productId: number,
-    effectiveDate: Date,
-    db: PrismaOrTransaction = this.prisma,
-  ) {
-    const productLink = await this.getProductLink(distributorId, productId, db);
-
-    if (!productLink) {
-      return null;
-    }
-
-    return this.findProductLinkRateForDate(productLink.id, effectiveDate, db);
-  }
-
-  async findLatestVehicleAllocationPaper(
-    orderPaperId: number,
-    db: PrismaOrTransaction = this.prisma,
-  ) {
-    return db.vehicle_allocation_paper.findFirst({
-      where: {
-        order_paper_id: orderPaperId,
-      },
-      orderBy: {
-        updated_at: 'desc',
-      },
-      select: {
-        id: true,
-        updated_at: true,
-        delivery_session: true,
-      },
     });
   }
 

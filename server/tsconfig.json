@@ -1,6 +1,6 @@
 {
   "compilerOptions": {
-    "types": [ "node"],
+    "types": ["node"],
 
     "module": "nodenext",
     "moduleResolution": "nodenext",
@@ -16,7 +16,7 @@
     "sourceMap": true,
     "outDir": "./dist",
     "incremental": true,
-    "tsBuildInfoFile": "./dist/.tsbuildinfo", 
+    "tsBuildInfoFile": "./dist/.tsbuildinfo",
     "skipLibCheck": true,
     "strictNullChecks": true,
     "forceConsistentCasingInFileNames": true,
@@ -24,8 +24,5 @@
     "strictBindCallApply": false,
     "noFallthroughCasesInSwitch": false
   },
-  "exclude": [
-    "node_modules",
-    "dist",
-  ]
+  "exclude": ["node_modules", "dist"]
 }

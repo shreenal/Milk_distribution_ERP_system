@@ -30,9 +30,12 @@ import { PropagationOutboxRepository } from '../propagation-queue/propagation-ou
 import { PropagationOutboxRelayService } from '../propagation-queue/propagation-outbox.relay.service.js';
 import { PropagationQueueProcessor } from '../propagation-queue/propagation-queue.processor.js';
 import { PropagationQueueService } from '../propagation-queue/propagation-queue.service.js';
-import { PROPAGATION_OUTBOX_RELAY_INTERVAL_MS } from '../propagation-queue/propagation-queue.constants.js';
 import { ClientTraysPropagationService } from '../client-trays/services/client-trays-propagation.service.js';
 import { DairyTraysPropagationService } from '../dairy-trays/services/dairy-trays-propagation.service.js';
+import {
+  PROPAGATION_OUTBOX_DISPATCH_TIMEOUT_MS,
+  PROPAGATION_OUTBOX_RELAY_INTERVAL_MS,
+} from '../propagation-queue/propagation-queue.constants.js';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -562,18 +565,21 @@ describe('P-PR relay and worker (seam: real classes constructed by hand)', () =>
   });
 
   it('P-PR-15a Redis unreachable (dispatch hangs): the attempt times out after 10 s and is counted, the row goes back to PENDING', async () => {
+    expect(PROPAGATION_OUTBOX_DISPATCH_TIMEOUT_MS).toBe(10_000); // production value stays pinned
     const s = await finalizedPaper();
     const r = await ctx.pp.seedOutbox(s.paperId, 'PENDING');
     const q = fakeQueueSvc();
     q.enqueueClientTraysForward.mockImplementation(
       () => new Promise(() => undefined),
     );
-    await relayWith(q).relay();
+    const relay = relayWith(q);
+    (relay as unknown as { dispatchTimeoutMs: number }).dispatchTimeoutMs = 300;
+    await relay.relay();
     const after = await row(r.id);
     expect(after.status).toBe('PENDING');
     expect(after.attempts).toBe(1);
     expect(after.last_error).toContain('timed out');
-  }, 40_000);
+  }, 10_000);
 
   it('P-PR-15b dispatch errors are counted; the 5th failed attempt makes the row FAILED', async () => {
     const s = await finalizedPaper();

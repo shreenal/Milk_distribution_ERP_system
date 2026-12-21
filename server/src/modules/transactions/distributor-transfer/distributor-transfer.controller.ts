@@ -5,6 +5,7 @@ import {
   HttpCode,
   Param,
   Post,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 
@@ -15,7 +16,12 @@ import { RolesGuard } from '../auth/roles.guard.js';
 import { Roles } from '../auth/roles.decorator.js';
 import { GenerateTransferDto } from './dto/generate-transfer.dto.js';
 import { Throttle } from '@nestjs/throttler';
+import {
+  THROTTLE,
+  throttleOptions,
+} from '../../../common/http/throttle.constants.js';
 import { ParseIdPipe } from '../../../common/pipes/parse-id.pipe.js';
+import type { AuthRequest } from '../../../common/auth/auth-request.js';
 
 @Controller('distributor-transfer')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -36,13 +42,15 @@ export class DistributorTransferController {
   @Post(':paperId/generate')
   @HttpCode(200)
   @Roles('EMPLOYEE')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.SAVE))
   generateTransfer(
     @Param('paperId', ParseIdPipe) paperId: number,
     @Body() dto: GenerateTransferDto,
+    @Req() req: AuthRequest,
   ) {
     return this.distributorTransferService.generateTransfer(paperId, {
       expectedUpdatedAt: dto.expectedUpdatedAt,
+      actorId: req.user.id,
     });
   }
 }

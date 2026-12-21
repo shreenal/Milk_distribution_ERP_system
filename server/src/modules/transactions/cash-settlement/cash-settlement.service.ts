@@ -22,20 +22,35 @@ import {
   STALE_DATA_MESSAGE,
 } from './cash-settlement.constants.js';
 import type { SaveChangePlan } from '../../../common/transactions/transaction-save-pipeline.js';
-import { recordChange } from '../../../common/audit/change-audit.js';
+import { AUDIT_ACTIONS } from '../../../common/audit/audit-actions.constants.js';
+
+type SaveSection =
+  | 'ROUTE_EXPENSES'
+  | 'ROUTE_DENOMINATIONS'
+  | 'DIRECT_COLLECTIONS'
+  | 'BANK_DEPOSITS';
+
+const SECTION_ACTIONS: Record<SaveSection, string> = {
+  ROUTE_EXPENSES: AUDIT_ACTIONS.SAVE_ROUTE_EXPENSES,
+  ROUTE_DENOMINATIONS: AUDIT_ACTIONS.SAVE_ROUTE_DENOMINATIONS,
+  DIRECT_COLLECTIONS: AUDIT_ACTIONS.SAVE_DIRECT_COLLECTIONS,
+  BANK_DEPOSITS: AUDIT_ACTIONS.SAVE_BANK_DEPOSITS,
+};
 
 type SaveFlow = {
   paperId: number;
   expectedUpdatedAt: string | null;
   // H-3: who saved which section, with the submitted payload.
-  section: string;
+  section: SaveSection;
   actorId: number;
   payload: unknown;
   // Workflow gate: paper exists (404) and the status allows this section (400).
   checkEditing: (tx: Prisma.TransactionClient) => Promise<{ updated_at: Date }>;
   // Request-vs-database checks. Returns whether anything would change and the
   // function that performs the writes (CS-10.5).
-  plan: (tx: Prisma.TransactionClient) => Promise<SaveChangePlan>;
+  plan: (
+    tx: Prisma.TransactionClient,
+  ) => Promise<SaveChangePlan & { before?: unknown }>;
 };
 
 @Injectable()
@@ -143,6 +158,7 @@ export class CashSettlementService {
         );
         return {
           changed: changes.changed,
+          before: existing,
           write: () => this.repository.applyExpenseChanges(changes, tx),
         };
       },
@@ -180,6 +196,7 @@ export class CashSettlementService {
         );
         return {
           changed: changes.changed,
+          before: existing,
           write: () => this.repository.applyDenominationChanges(changes, tx),
         };
       },
@@ -235,6 +252,7 @@ export class CashSettlementService {
         );
         return {
           changed: changes.changed,
+          before: existing,
           write: () =>
             this.repository.applyDirectCollectionChanges(paperId, changes, tx),
         };
@@ -292,6 +310,7 @@ export class CashSettlementService {
         );
         return {
           changed: changes.changed,
+          before: existing,
           write: () =>
             this.repository.applyBankDepositChanges(paperId, changes, tx),
         };
@@ -310,28 +329,41 @@ export class CashSettlementService {
       loadContext: async (tx) => {
         const header = await flow.checkEditing(tx);
 
-        const expected = this.parseExpected(flow.expectedUpdatedAt);
-        if (header.updated_at.getTime() !== expected.getTime()) {
-          throw new ConflictException(STALE_DATA_MESSAGE);
-        }
+        // CS-10.1 / G-1: the stored token is never null, so an explicit null
+        // is always 409. A malformed value is 400.
+        const expected = optimisticConcurrency.assertTokenMatches(
+          header.updated_at,
+          flow.expectedUpdatedAt,
+          {
+            invalidMessage: CASH_SETTLEMENT_ERRORS.INVALID_EXPECTED_UPDATED_AT,
+            mismatch: () => new ConflictException(STALE_DATA_MESSAGE),
+            allowExplicitNull: false,
+          },
+        )!;
 
         return { header, expected };
       },
       plan: async (_context, tx) => {
         const planned = await flow.plan(tx);
+        const payload: Record<string, unknown> = {};
+        if (flow.payload && typeof flow.payload === 'object') {
+          Object.assign(payload, flow.payload);
+          delete payload.expectedUpdatedAt;
+        }
         return {
           changed: planned.changed,
-          // H-3: the audit row is written only when something is written,
-          // inside the same transaction.
           write: async () => {
             await planned.write();
-            await recordChange(tx, {
-              entity: 'cash_settlement',
-              paperId: flow.paperId,
-              action: `SAVE_${flow.section}`,
-              userId: flow.actorId,
-              details: flow.payload,
-            });
+          },
+          // H-3: the audit row is written only when something is written,
+          // inside the same transaction, by the pipeline.
+          audit: {
+            entity: 'cash_settlement',
+            paperId: flow.paperId,
+            action: SECTION_ACTIONS[flow.section],
+            userId: flow.actorId,
+            // G-13: no expectedUpdatedAt in audit; include a before snapshot.
+            details: { ...payload, before: planned.before ?? null },
           },
         };
       },
@@ -361,6 +393,7 @@ export class CashSettlementService {
         return {
           success: true,
           changed: result.changed,
+          token: result.token,
           cashSettlementUpdatedAt: result.token!,
           ...this.buildView(paper),
         };
@@ -378,17 +411,5 @@ export class CashSettlementService {
       submission:
         this.cashSettlementValidationService.getSubmissionStatus(paper),
     };
-  }
-
-  // CS-10.1: the token always exists on a paper, so an explicit null can never
-  // match (409). A malformed date is 400.
-  private parseExpected(expected: string | null): Date {
-    if (expected === null) {
-      throw new ConflictException(STALE_DATA_MESSAGE);
-    }
-    return optimisticConcurrency.parseExpectedUpdatedAt(
-      expected,
-      CASH_SETTLEMENT_ERRORS.INVALID_EXPECTED_UPDATED_AT,
-    )!;
   }
 }

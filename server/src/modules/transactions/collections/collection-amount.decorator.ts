@@ -1,13 +1,5 @@
 import { applyDecorators } from '@nestjs/common';
-import { Transform } from 'class-transformer';
-import {
-  IsNumber,
-  Max,
-  Min,
-  ValidateBy,
-  ValidationArguments,
-} from 'class-validator';
-import { toDecimal } from '../../../common/utils/money.util.js';
+import { Money2dp } from '../../../common/dto/save-field.decorators.js';
 import { COLLECTION_AMOUNT } from './collections.constants.js';
 
 /**
@@ -20,34 +12,14 @@ import { COLLECTION_AMOUNT } from './collections.constants.js';
  */
 export const CollectionAmount = () =>
   applyDecorators(
-    // B8: every column of a phase is required. Blank or null saves 0; omitted is 400.
-    Transform(({ value }: { value: unknown }) =>
-      value === '' || value === null ? 0 : value,
-    ),
-    IsNumber(
-      { allowNaN: false, allowInfinity: false },
-      { message: (a: ValidationArguments) => `${a.property} must be a number` },
-    ),
-    Min(0, {
-      message: (a: ValidationArguments) => `${a.property} cannot be negative`,
-    }),
-    Max(COLLECTION_AMOUNT.MAX, {
-      message: (a: ValidationArguments) =>
-        `${a.property} cannot exceed ${COLLECTION_AMOUNT.MAX}`,
-    }),
-    ValidateBy({
-      name: 'collectionAmountDecimals',
-      validator: {
-        validate: (value: unknown): boolean => {
-          if (typeof value !== 'number' || !Number.isFinite(value)) {
-            return true;
-          }
-
-          const decimalPlaces: number = toDecimal(value).decimalPlaces();
-          return decimalPlaces <= COLLECTION_AMOUNT.MAX_DECIMAL_PLACES;
-        },
-        defaultMessage: (a?: ValidationArguments): string =>
-          `${a?.property} must have at most ${COLLECTION_AMOUNT.MAX_DECIMAL_PLACES} decimal places`,
-      },
+    Money2dp({
+      min: 0,
+      max: COLLECTION_AMOUNT.MAX,
+      maxDecimals: COLLECTION_AMOUNT.MAX_DECIMAL_PLACES,
+      numberMessage: (a) => `${a.property} must be a number`,
+      minMessage: (a) => `${a.property} cannot be negative`,
+      maxMessage: (a) => `${a.property} cannot exceed ${COLLECTION_AMOUNT.MAX}`,
+      decimalsMessage: (a) =>
+        `${a?.property} must have at most ${COLLECTION_AMOUNT.MAX_DECIMAL_PLACES} decimal places`,
     }),
   );

@@ -56,7 +56,7 @@ function parseArgs(argv: string[]): Options {
     }
   }
 
-   return {
+  return {
     username: (values.username ?? '').trim().toLowerCase(),
     email: (values.email ?? '').trim().toLowerCase(),
     firstName: (values['first-name'] ?? '').trim(),
@@ -66,7 +66,12 @@ function parseArgs(argv: string[]): Options {
 }
 
 function checkInput(options: Options, password: string | undefined): void {
-  if (!options.username || !options.email || !options.firstName || !options.lastName) {
+  if (
+    !options.username ||
+    !options.email ||
+    !options.firstName ||
+    !options.lastName
+  ) {
     console.error(USAGE);
     process.exit(2);
   }
@@ -75,7 +80,10 @@ function checkInput(options: Options, password: string | undefined): void {
     fail('username must be 3 to 50 characters', 2);
   }
 
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(options.email) || options.email.length > 100) {
+  if (
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(options.email) ||
+    options.email.length > 100
+  ) {
     fail('email is not valid or is longer than 100 characters', 2);
   }
 

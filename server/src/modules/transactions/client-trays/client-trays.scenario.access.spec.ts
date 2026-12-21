@@ -114,7 +114,7 @@ describe('Client Trays access & request shape', () => {
     ).toBe(401);
   });
 
-  it('T-05 11th save in 60 s → 429; 6th reconcile / recalculate → 429; another user unaffected', async () => {
+  it('T-05 61st save in 60 s → 429; 6th reconcile / recalculate → 429; another user unaffected', async () => {
     const t = await createOrdersTestContext({ throttle: true });
     try {
       const tapi = traysApi(t);
@@ -123,7 +123,7 @@ describe('Client Trays access & request shape', () => {
       // returned 0 equals the stored ledger: a no-op save, so every call is a clean 200 and still counts.
       const noop = (tok: string) =>
         tapi.save(s.sheet.sheetId, [ret(c.id, tt(t), 0)], null, tok);
-      for (let i = 1; i <= 10; i++)
+      for (let i = 1; i <= 60; i++)
         expect((await noop(t.tokens.emp)).status, `save ${i}`).toBe(200);
       expect((await noop(t.tokens.emp)).status).toBe(429);
       expect((await noop(t.tokens.admin)).status).toBe(200);

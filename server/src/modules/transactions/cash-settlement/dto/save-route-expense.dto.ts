@@ -3,41 +3,33 @@ import {
   ArrayUnique,
   IsArray,
   IsInt,
-  IsNumber,
   IsOptional,
-  Max,
   Min,
-  ValidateNested,
 } from 'class-validator';
-import { Transform, Type } from 'class-transformer';
 import { ExpectedUpdatedAt } from '../../../../common/dto/expected-updated-at.decorator.js';
 import { CASH_SETTLEMENT_LIMITS } from '../cash-settlement.constants.js';
 import { DecimalNumber } from '../../../../common/dto/decimal-number.decorator.js';
-
-// B8: a blank or null editable numeric cell is 0. Zero is still rejected by
-// the minimum below (CS-5.4), as B8 allows where 0 is not valid.
-const blankOrNullToZero = ({ value }: { value: unknown }) =>
-  value === '' || value === null ? 0 : value;
+import {
+  BlankToZero,
+  EntityId,
+  SaveArray,
+} from '../../../../common/dto/save-field.decorators.js';
 
 export class RouteExpenseDto {
   // CS-6.2: with an id the line is updated in place (stable id); without one it is added.
   @IsOptional()
-  @IsInt()
-  @Min(1)
+  @EntityId()
   id?: number;
 
-  @IsInt()
-  @Min(1)
-  @Max(2147483647)
+  @EntityId()
   sheetId!: number;
 
-  @IsInt()
-  @Min(1)
-  @Max(2147483647)
+  @EntityId()
   expenseTypeId!: number;
 
   // CS-5.4: zero is rejected (S13); the cap is a placeholder (CS-16.1).
-  @Transform(blankOrNullToZero)
+  // B8: a blank or null editable numeric cell is 0; the minimum still rejects 0.
+  @BlankToZero()
   @DecimalNumber({
     min: CASH_SETTLEMENT_LIMITS.MIN_EXPENSE_AMOUNT,
     max: CASH_SETTLEMENT_LIMITS.MAX_EXPENSE_AMOUNT,
@@ -47,10 +39,9 @@ export class RouteExpenseDto {
 }
 
 export class SaveRouteExpensesDto {
-  @IsArray()
-  @ArrayMaxSize(CASH_SETTLEMENT_LIMITS.MAX_ENTRIES)
-  @ValidateNested({ each: true })
-  @Type(() => RouteExpenseDto)
+  @SaveArray(() => RouteExpenseDto, {
+    max: CASH_SETTLEMENT_LIMITS.MAX_ENTRIES,
+  })
   expenses!: RouteExpenseDto[];
 
   // CS-6.3: nothing is deleted by omission; deletion is explicit, by saved line id.

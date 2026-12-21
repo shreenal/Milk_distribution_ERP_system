@@ -10,17 +10,20 @@ import {
   MaxLength,
   Min,
   Max,
-  ValidateNested,
   ArrayMaxSize,
   ArrayUnique,
 } from 'class-validator';
-import { Transform, Type } from 'class-transformer';
+import { Transform } from 'class-transformer';
 import {
   SupplyCategory,
   DeliverySession,
 } from '../../../../generated/prisma/client.js';
 import { ExpectedUpdatedAt } from '../../../../common/dto/expected-updated-at.decorator.js';
 import { PURCHASE_LIMITS } from '../purchase.constants.js';
+import {
+  EntityId,
+  SaveArray,
+} from '../../../../common/dto/save-field.decorators.js';
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
@@ -30,25 +33,19 @@ const blankToNull = ({ value }: { value: unknown }): unknown =>
 
 export class PurchaseEntryDto {
   // PD-2 / PD-60: bounded ids, so an oversized id is a 400, not a database overflow.
-  @IsInt()
-  @Min(1)
-  @Max(PURCHASE_LIMITS.MAX_ID)
+  @EntityId()
   vehicleId!: number;
 
   @IsEnum(DeliverySession)
   deliverySession!: DeliverySession;
 
-  @IsInt()
-  @Min(1)
-  @Max(PURCHASE_LIMITS.MAX_ID)
+  @EntityId()
   distributorId!: number;
 
   @IsEnum(SupplyCategory)
   category!: SupplyCategory;
 
-  @IsInt()
-  @Min(1)
-  @Max(PURCHASE_LIMITS.MAX_ID)
+  @EntityId()
   productId!: number;
 
   // PD-39: null / blank / omitted = untracked (no entry). Explicit 0 = a
@@ -63,9 +60,7 @@ export class PurchaseEntryDto {
 
   // PD-4: the allocation the client saw. Required when the entry is already saved.
   @IsOptional()
-  @IsInt()
-  @Min(1)
-  @Max(PURCHASE_LIMITS.MAX_ID)
+  @EntityId()
   sourceAllocationId?: number;
 
   @IsOptional()
@@ -77,10 +72,7 @@ export class PurchaseEntryDto {
 
 export class SavePurchaseDto {
   // An empty array is valid only when nothing is saved yet (PD-9).
-  @IsArray()
-  @ArrayMaxSize(PURCHASE_LIMITS.MAX_ENTRIES)
-  @ValidateNested({ each: true })
-  @Type(() => PurchaseEntryDto)
+  @SaveArray(() => PurchaseEntryDto, { max: PURCHASE_LIMITS.MAX_ENTRIES })
   entries!: PurchaseEntryDto[];
 
   // PD-12: required. Explicit null only before the first save.

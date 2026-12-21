@@ -550,6 +550,7 @@ describe('Collections save mechanics', () => {
       'collectionsUpdatedAt',
       'message',
       'success',
+      'token',
       'totals',
     ]);
     expect(res.body).toMatchObject({

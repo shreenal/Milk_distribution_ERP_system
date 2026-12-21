@@ -28,6 +28,13 @@ describe('FAILED outbox retry (observed sequence)', () => {
   beforeAll(async () => {
     queue = new Queue(PROPAGATION_QUEUE, { connection });
     await queue.obliterate({ force: true });
+    // Test-only: shorten the 2000 ms backoff. attempts: 5 and 'exponential' stay as in production.
+    const realAdd = queue.add.bind(queue);
+    (queue as any).add = (name: string, data: unknown, opts: any) =>
+      realAdd(name as never, data as never, {
+        ...opts,
+        backoff: { ...opts?.backoff, delay: 50 },
+      });
     const qs = new PropagationQueueService(queue as any);
     relay = new PropagationOutboxRelayService(repo, qs);
 
@@ -64,6 +71,14 @@ describe('FAILED outbox retry (observed sequence)', () => {
     (await prisma.propagation_outbox.findUniqueOrThrow({ where: { id } }))
       .status;
 
+  const waitFor = async (id: number, want: string, ms = 20_000) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      if ((await status(id)) === want) return;
+      await sleep(100);
+    }
+  };
+
   it('records what actually happens on retry', async () => {
     const row = await prisma.propagation_outbox.create({
       data: {
@@ -74,8 +89,7 @@ describe('FAILED outbox retry (observed sequence)', () => {
 
     await relay.relay();
     // 5 attempts, exponential backoff from 2s => ~30s
-    for (let i = 0; i < 50 && (await status(row.id)) !== 'FAILED'; i++)
-      await sleep(1000);
+    await waitFor(row.id, 'FAILED');
     log.push(
       `1. after failure: outbox=${await status(row.id)}, executions=${executions}`,
     );
@@ -92,7 +106,7 @@ describe('FAILED outbox retry (observed sequence)', () => {
     await repo.requeueFailedForPaper(999001);
     log.push(`3. after requeue: outbox=${await status(row.id)}`);
     await relay.relay();
-    await sleep(5000);
+    await waitFor(row.id, 'DONE');
     log.push(
       `4. after relay: outbox=${await status(row.id)}, new executions=${executions - before}`,
     );
@@ -102,7 +116,7 @@ describe('FAILED outbox retry (observed sequence)', () => {
     await repo.requeueStuckProcessing(2 * 60 * 1000);
     log.push(`5. after requeueStuck: outbox=${await status(row.id)}`);
     await relay.relay();
-    await sleep(5000);
+    await sleep(1000);
     log.push(
       `6. final: outbox=${await status(row.id)}, total new executions=${executions - before}`,
     );
@@ -110,5 +124,5 @@ describe('FAILED outbox retry (observed sequence)', () => {
     console.log('\n' + log.join('\n'));
     // Assertion encodes the OBSERVED outcome you want to prove or disprove:
     expect(executions - before, 'retry re-executed the job').toBeGreaterThan(0);
-  }, 120_000);
+  }, 30_000);
 });

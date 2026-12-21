@@ -36,6 +36,8 @@ import {
   puToken,
   purchaseScene,
 } from '../../../../test/helper/purchase-helpers.js';
+import { DEFAULT_TRANSACTION_OPTIONS } from '../../../common/transactions/transaction-options.js';
+import { TRANSACTION_CONFIG } from '../../../common/transactions/transaction.constants.js';
 
 const text = (r: { body: unknown }) => JSON.stringify(r.body);
 
@@ -108,25 +110,35 @@ describe('DY-120 to DY-123 retry, timeout, failure (fault seams)', () => {
   });
 
   it('DY-121 (seam): a transaction that exceeds its 10 s limit saves nothing and is 409 "took too long"', async () => {
+    // The production limit stays pinned at 10 s (G-2); only this test shortens it.
+    expect(TRANSACTION_CONFIG.TIMEOUT_MS).toBe(10_000);
+    expect(DEFAULT_TRANSACTION_OPTIONS.timeoutMs).toBe(10_000);
+
     const s = await ledgerScene(ctx);
     const before = JSON.stringify(await dairyRows(ctx, s.paperId));
     const token = await s.token();
-    vi.spyOn(
-      DairyTraysRepository.prototype,
-      'replaceTrayTransactions',
-    ).mockImplementation(
-      () =>
-        new Promise((resolve) =>
-          setTimeout(() => resolve(undefined as never), 12_000),
-        ),
-    );
-    const r = await dt.save(s.paperId, [re(s.v, s.trayTypeId, 2)], token);
-    expect(r.status, text(r)).toBe(409);
-    expect(text(r)).toContain(DT_TIMEOUT_MSG);
-    vi.restoreAllMocks();
+    const realLimit = DEFAULT_TRANSACTION_OPTIONS.timeoutMs;
+    DEFAULT_TRANSACTION_OPTIONS.timeoutMs = 1_000;
+    try {
+      vi.spyOn(
+        DairyTraysRepository.prototype,
+        'replaceTrayTransactions',
+      ).mockImplementation(
+        () =>
+          new Promise((resolve) =>
+            setTimeout(() => resolve(undefined as never), 2_000),
+          ),
+      );
+      const r = await dt.save(s.paperId, [re(s.v, s.trayTypeId, 2)], token);
+      expect(r.status, text(r)).toBe(409);
+      expect(text(r)).toContain(DT_TIMEOUT_MSG);
+    } finally {
+      DEFAULT_TRANSACTION_OPTIONS.timeoutMs = realLimit; // must be restored: --no-isolate shares modules across files
+      vi.restoreAllMocks();
+    }
     expect(await s.token()).toBe(token);
     expect(JSON.stringify(await dairyRows(ctx, s.paperId))).toBe(before);
-  }, 30_000);
+  }, 15_000);
 
   it('DY-122: after a lost response the retry with the old token is 409; the same payload with the new token is a no-op that leaves the token unchanged', async () => {
     const s = await ledgerScene(ctx);

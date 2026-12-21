@@ -109,14 +109,14 @@ describe('Collections access & request shape', () => {
     expect(res.status).toBe(401);
   });
 
-  it('S-06 11th save to one endpoint within 60 s → 429 (counted per endpoint); other users unaffected', async () => {
+  it('S-06 61st save to one endpoint within 60 s → 429 (counted per endpoint); other users unaffected', async () => {
     const t = await createCollectionsTestContext({ throttle: true });
     try {
       const { sheet } = await t.world.scene();
       // empty no-op saves keep the sheet unchanged; each still counts toward the limit
       const noop = (cat: 'MILK' | 'NON_MILK', tok: string) =>
         t.col.save('night', cat, sheet.sheetId, [], null, tok);
-      for (let i = 1; i <= 10; i++) {
+      for (let i = 1; i <= 60; i++) {
         expect((await noop('MILK', t.tokens.emp)).status, `request ${i}`).toBe(
           200,
         );

@@ -475,18 +475,18 @@ export class DayReportService {
 
         openingBalance: opening,
         traysTaken: taken,
-        traysReturned: returned!,
+        traysReturned: returned,
         closingBalance: closing,
       });
 
       group.totals.openingBalance += opening;
       group.totals.traysTaken += taken;
-      group.totals.traysReturned += returned!;
+      group.totals.traysReturned += returned;
       group.totals.closingBalance += closing;
 
       totalOpeningBalance += opening;
       totalTaken += taken;
-      totalReturned += returned!;
+      totalReturned += returned;
       totalClosingBalance += closing;
     }
 

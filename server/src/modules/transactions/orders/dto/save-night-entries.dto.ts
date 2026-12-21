@@ -1,34 +1,21 @@
-import {
-  IsArray,
-  IsNumber,
-  IsOptional,
-  Max,
-  Min,
-  ValidateNested,
-  ArrayMaxSize,
-  IsInt,
-  ArrayMinSize,
-} from 'class-validator';
+import { IsNumber, IsOptional, Max, Min } from 'class-validator';
 import { QUANTITY_PRECISION } from '../orders.constants.js';
-import { Transform, Type, type TransformFnParams } from 'class-transformer';
 import { ExpectedUpdatedAt } from '../../../../common/dto/expected-updated-at.decorator.js';
+import {
+  BlankToZero,
+  EntityId,
+  SaveArray,
+} from '../../../../common/dto/save-field.decorators.js';
 
 export class SaveNightEntriesDto {
-  @IsInt()
-  @Min(1)
-  @Max(2147483647)
+  @EntityId()
   clientId!: number;
 
-  @IsInt()
-  @Min(1)
-  @Max(2147483647)
+  @EntityId()
   productId!: number;
 
   // B8: blank or null in a submitted cell is an explicit 0. Omitted = no change.
-  @Transform(({ value }: TransformFnParams) => {
-    if (value === '' || value === null) return 0;
-    return value as number | null | undefined;
-  })
+  @BlankToZero()
   @IsOptional()
   @IsNumber()
   @Min(0)
@@ -40,11 +27,7 @@ export class SaveNightEntriesDto {
 export type ExplicitNightEntry = SaveNightEntriesDto & { orderedQty: number };
 
 export class SaveNightEntriesRequestDto {
-  @IsArray()
-  @ArrayMinSize(1)
-  @ArrayMaxSize(5000)
-  @ValidateNested({ each: true })
-  @Type(() => SaveNightEntriesDto)
+  @SaveArray(() => SaveNightEntriesDto, { min: 1, max: 5000 })
   entries!: SaveNightEntriesDto[];
 
   @ExpectedUpdatedAt()

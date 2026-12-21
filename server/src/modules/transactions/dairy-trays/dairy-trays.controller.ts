@@ -4,8 +4,8 @@ import {
   Get,
   HttpCode,
   Param,
-  Post,
   Req,
+  Post,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
@@ -19,7 +19,12 @@ import { JwtAuthGuard } from '../auth/auth.guard.js';
 import { RolesGuard } from '../auth/roles.guard.js';
 import { Roles } from '../auth/roles.decorator.js';
 import { Throttle } from '@nestjs/throttler';
+import {
+  THROTTLE,
+  throttleOptions,
+} from '../../../common/http/throttle.constants.js';
 import { ParseIdPipe } from '../../../common/pipes/parse-id.pipe.js';
+import type { AuthRequest } from '../../../common/auth/auth-request.js';
 
 @Controller('dairy-trays')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -31,7 +36,7 @@ export class DairyTraysController {
   @Post('recalculate')
   @HttpCode(200)
   @Roles('ADMIN')
-  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.ADMIN_HEAVY))
   recalculateRange(@Body() dto: RecalculateDairyTraysRangeDto) {
     return this.dairyTraysService.requestRangeRecalculationService(
       dto.fromDate,
@@ -48,12 +53,12 @@ export class DairyTraysController {
   @Post(':paperId/save')
   @HttpCode(200)
   @Roles('EMPLOYEE')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.SAVE))
   @UseInterceptors(StripUnknownDairyTrayFieldsInterceptor)
   saveDairyTrayEntries(
     @Param('paperId', ParseIdPipe) paperId: number,
     @Body() dto: SaveDairyTrayEntriesDto,
-    @Req() req: { user: { id: number } },
+    @Req() req: AuthRequest,
   ) {
     return this.dairyTraysService.saveDairyTrayEntries(paperId, dto, {
       actorId: req.user.id,
@@ -66,12 +71,12 @@ export class DairyTraysController {
   @Post(':paperId/reconcile-inactive')
   @HttpCode(200)
   @Roles('ADMIN')
-  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.ADMIN_HEAVY))
   @UseInterceptors(StripUnknownDairyTrayFieldsInterceptor)
   reconcileInactive(
     @Param('paperId', ParseIdPipe) paperId: number,
     @Body() dto: SaveDairyTrayEntriesDto,
-    @Req() req: { user: { id: number } },
+    @Req() req: AuthRequest,
   ) {
     return this.dairyTraysService.saveDairyTrayEntries(paperId, dto, {
       reconcileInactive: true,

@@ -4,7 +4,6 @@ import {
   MAX_RETURNED_TRAYS,
 } from '../client-trays.constants.js';
 import { ClientTraysRepository } from '../client-trays.repository.js';
-import { PrismaOrTransaction } from '../../../../types/transaction.types.js';
 import { buildClientTrayKey } from '../../../../common/utils/client-tray-key.util.js';
 import { duplicateKeys } from '../../../../common/transactions/validation/duplicate-entry.js';
 import { SaveTrayReturnDto } from '../dto/save-trays-entries.dto.js';
@@ -152,22 +151,6 @@ export class ClientTraysValidationService {
         message: CLIENT_TRAY_ERROR_MESSAGES.RETURNS_REJECTED,
         details: problems,
       });
-    }
-  }
-
-  async validateTrayCalculationExists(
-    sheetId: number,
-    db: PrismaOrTransaction,
-  ): Promise<void> {
-    const transactions = await this.clientTraysRepository.getTrayTransactions(
-      sheetId,
-      db,
-    );
-
-    if (transactions.length === 0) {
-      throw new BadRequestException(
-        CLIENT_TRAY_ERROR_MESSAGES.CALCULATION_FAILED,
-      );
     }
   }
 }

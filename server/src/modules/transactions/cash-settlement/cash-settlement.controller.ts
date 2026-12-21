@@ -8,7 +8,6 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import type { Request } from 'express';
 
 import { CashSettlementService } from './cash-settlement.service.js';
 
@@ -25,7 +24,12 @@ import { RolesGuard } from '../auth/roles.guard.js';
 import { ParseIdPipe } from '../../../common/pipes/parse-id.pipe.js';
 import { Roles } from '../auth/roles.decorator.js';
 import { Throttle } from '@nestjs/throttler';
-type AuthRequest = Request & { user: { id: number } };
+import {
+  THROTTLE,
+  throttleOptions,
+} from '../../../common/http/throttle.constants.js';
+import type { AuthRequest } from '../../../common/auth/auth-request.js';
+
 @Controller('cash-settlement')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class CashSettlementController {
@@ -42,7 +46,7 @@ export class CashSettlementController {
 
   @Post(':paperId/route-expenses')
   @Roles('EMPLOYEE')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.SAVE))
   @HttpCode(200) // CS-11.2: saves answer 200, as Orders and Collections
   async saveRouteExpenses(
     @Param('paperId', ParseIdPipe)
@@ -61,7 +65,7 @@ export class CashSettlementController {
 
   @Post(':paperId/route-denominations')
   @Roles('EMPLOYEE')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.SAVE))
   @HttpCode(200) // CS-11.2: saves answer 200, as Orders and Collections
   async saveRouteDenominations(
     @Param('paperId', ParseIdPipe)
@@ -80,7 +84,7 @@ export class CashSettlementController {
 
   @Post(':paperId/direct-collections')
   @Roles('EMPLOYEE')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.SAVE))
   @HttpCode(200) // CS-11.2: saves answer 200, as Orders and Collections
   async saveDirectCollections(
     @Param('paperId', ParseIdPipe)
@@ -99,7 +103,7 @@ export class CashSettlementController {
 
   @Post(':paperId/bank-deposits')
   @Roles('EMPLOYEE')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.SAVE))
   @HttpCode(200) // CS-11.2: saves answer 200, as Orders and Collections
   async saveBankDeposits(
     @Param('paperId', ParseIdPipe)

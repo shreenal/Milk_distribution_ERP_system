@@ -4,7 +4,6 @@ import {
   HttpCode,
   Param,
   Post,
-  Req,
   Body,
   UseGuards,
   UseInterceptors,
@@ -18,9 +17,15 @@ import { RolesGuard } from '../auth/roles.guard.js';
 import { Roles } from '../auth/roles.decorator.js';
 import { SaveTrayEntriesRequestDto } from './dto/save-trays-entries.dto.js';
 import { Throttle } from '@nestjs/throttler';
+import {
+  THROTTLE,
+  throttleOptions,
+} from '../../../common/http/throttle.constants.js';
 import { RecalculateClientTraysRangeDto } from './dto/recalculate-client-trays.dto.js';
 import { StripUnknownTrayFieldsInterceptor } from './strip-unknown-tray-fields.interceptor.js';
 import { ParseIdPipe } from '../../../common/pipes/parse-id.pipe.js';
+import { Req } from '@nestjs/common';
+import type { AuthRequest } from '../../../common/auth/auth-request.js';
 
 @Controller('client-trays')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -39,14 +44,14 @@ export class ClientTraysController {
   @Post('sheet/:sheetId/save')
   @HttpCode(200)
   @Roles('EMPLOYEE')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.SAVE))
   @UseInterceptors(StripUnknownTrayFieldsInterceptor)
   async saveTrayEntries(
     @Param('sheetId', ParseIdPipe)
     sheetId: number,
 
     @Body() dto: SaveTrayEntriesRequestDto,
-    @Req() req: { user: { id: number } },
+    @Req() req: AuthRequest,
   ) {
     return this.clienttraysService.saveTrayEntriesService(
       sheetId,
@@ -62,14 +67,14 @@ export class ClientTraysController {
   @Post('sheet/:sheetId/reconcile-inactive')
   @HttpCode(200)
   @Roles('ADMIN')
-  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.ADMIN_HEAVY))
   @UseInterceptors(StripUnknownTrayFieldsInterceptor)
   async reconcileInactiveTrayTypes(
     @Param('sheetId', ParseIdPipe)
     sheetId: number,
 
     @Body() dto: SaveTrayEntriesRequestDto,
-    @Req() req: { user: { id: number } },
+    @Req() req: AuthRequest,
   ) {
     return this.clienttraysService.saveTrayEntriesService(
       sheetId,
@@ -83,7 +88,7 @@ export class ClientTraysController {
   @Post('recalculate')
   @HttpCode(200)
   @Roles('ADMIN')
-  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.ADMIN_HEAVY))
   async recalculateRange(@Body() dto: RecalculateClientTraysRangeDto) {
     return this.clienttraysService.requestRangeRecalculationService(
       dto.fromDate,

@@ -57,7 +57,7 @@ Not repeated here: global rules in `/AGENTS.md` (G-1 token, G-2 atomic, G-5 no-o
 ## Known limits (accepted, do not fix)
 
 - CT-9.6 A lost response then retry = 409. CT-1.4 no per-group scoping. CT-5.2 timeout = 409 at 10 s.
-- CT-12.1 `validateTrayCalculationExists` and `calculateTraysTaken` are dead code, left until every caller is ruled out. Night submit needs no tray line (PA-6.3).
+- CT-12.1 Removed in the dead-code cleanup: `validateTrayCalculationExists` and `calculateTraysTaken` are gone. Night submit needs no tray line (PA-6.3).
 - CT-10.9 / 10.10 OPEN (CT-15.9): the opening lookup (`DISTINCT ON`, one query for all later sheets; `order_sheet.group_id` is indexed), a 31-day range recalculation and a forward propagation are NOT yet measured on the largest real group. A cascade step still calls the lookup once per later sheet (chunks of 20). Before go-live: measure, and watch SQLSTATE 40001 with two active papers; raise `max_pred_locks_per_transaction` if false conflicts appear. If too slow, a look-back limit or stored balance table is a NEW decision.
 - Doc drift fixed here: PA-20.2 still says tray-return edits are not audited; since D1 every real save writes `CLIENT_TRAYS_SAVED` (G-7).
 

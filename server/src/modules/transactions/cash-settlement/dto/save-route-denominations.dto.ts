@@ -1,27 +1,19 @@
-import { Transform, Type } from 'class-transformer';
-import {
-  IsArray,
-  ValidateNested,
-  IsInt,
-  Max,
-  Min,
-  ArrayMaxSize,
-} from 'class-validator';
 import { ExpectedUpdatedAt } from '../../../../common/dto/expected-updated-at.decorator.js';
 import { CASH_SETTLEMENT_LIMITS } from '../cash-settlement.constants.js';
 import { DecimalNumber } from '../../../../common/dto/decimal-number.decorator.js';
+import {
+  BlankToZero,
+  EntityId,
+  NoteCount,
+  SaveArray,
+} from '../../../../common/dto/save-field.decorators.js';
 
 const MAX_NOTES = CASH_SETTLEMENT_LIMITS.MAX_NOTE_COUNT;
 
-// B8: a blank or null editable numeric cell is 0.
-const blankOrNullToZero = ({ value }: { value: unknown }) =>
-  value === '' || value === null ? 0 : value;
-
 export class SaveRouteDenominationsDto {
-  @IsArray()
-  @ArrayMaxSize(CASH_SETTLEMENT_LIMITS.MAX_ENTRIES)
-  @ValidateNested({ each: true })
-  @Type(() => RouteDenominationDto)
+  @SaveArray(() => RouteDenominationDto, {
+    max: CASH_SETTLEMENT_LIMITS.MAX_ENTRIES,
+  })
   denominations!: RouteDenominationDto[];
 
   @ExpectedUpdatedAt()
@@ -29,54 +21,31 @@ export class SaveRouteDenominationsDto {
 }
 
 export class RouteDenominationDto {
-  @IsInt()
-  @Min(1)
-  @Max(2147483647)
+  @EntityId()
   sheetId!: number;
 
-  @Transform(blankOrNullToZero)
-  @IsInt()
-  @Min(0)
-  @Max(MAX_NOTES)
+  @NoteCount(MAX_NOTES)
   note2000!: number;
 
-  @Transform(blankOrNullToZero)
-  @IsInt()
-  @Min(0)
-  @Max(MAX_NOTES)
+  @NoteCount(MAX_NOTES)
   note500!: number;
 
-  @Transform(blankOrNullToZero)
-  @IsInt()
-  @Min(0)
-  @Max(MAX_NOTES)
+  @NoteCount(MAX_NOTES)
   note200!: number;
 
-  @Transform(blankOrNullToZero)
-  @IsInt()
-  @Min(0)
-  @Max(MAX_NOTES)
+  @NoteCount(MAX_NOTES)
   note100!: number;
 
-  @Transform(blankOrNullToZero)
-  @IsInt()
-  @Min(0)
-  @Max(MAX_NOTES)
+  @NoteCount(MAX_NOTES)
   note50!: number;
 
-  @Transform(blankOrNullToZero)
-  @IsInt()
-  @Min(0)
-  @Max(MAX_NOTES)
+  @NoteCount(MAX_NOTES)
   note20!: number;
 
-  @Transform(blankOrNullToZero)
-  @IsInt()
-  @Min(0)
-  @Max(MAX_NOTES)
+  @NoteCount(MAX_NOTES)
   note10!: number;
 
-  @Transform(blankOrNullToZero)
+  @BlankToZero()
   @DecimalNumber({
     min: 0,
     max: CASH_SETTLEMENT_LIMITS.MAX_COIN_AMOUNT,

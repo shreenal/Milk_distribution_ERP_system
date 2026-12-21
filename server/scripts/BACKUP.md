@@ -6,14 +6,14 @@ The password is never written to a file.
 
 ## Files
 
-| File | Use |
-|---|---|
-| `backup-database.ps1` | Makes one backup, checks it, deletes old copies. |
-| `backup-database.cmd` | Wrapper for Task Scheduler. |
-| `install-backup-task.ps1` | Registers the daily task. |
-| `restore-database.ps1` | Restores a backup into a scratch database and compares row counts. |
-| `reset-database.ps1` | Empties all data tables, keeps `_prisma_migrations`, and restarts every id counter. |
-| `create-first-admin.ts` | Creates the `ADMIN` and `EMPLOYEE` roles and the first administrator. |
+| File                      | Use                                                                                 |
+| ------------------------- | ----------------------------------------------------------------------------------- |
+| `backup-database.ps1`     | Makes one backup, checks it, deletes old copies.                                    |
+| `backup-database.cmd`     | Wrapper for Task Scheduler.                                                         |
+| `install-backup-task.ps1` | Registers the daily task.                                                           |
+| `restore-database.ps1`    | Restores a backup into a scratch database and compares row counts.                  |
+| `reset-database.ps1`      | Empties all data tables, keeps `_prisma_migrations`, and restarts every id counter. |
+| `create-first-admin.ts`   | Creates the `ADMIN` and `EMPLOYEE` roles and the first administrator.               |
 
 ## Where the backups go
 

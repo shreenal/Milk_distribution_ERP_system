@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -10,7 +9,6 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import type { Request } from 'express';
 
 import { OrdersService } from './orders.service.js';
 import { OrderRepriceService } from './services/order-reprice.service.js';
@@ -27,7 +25,13 @@ import { Query, ParseEnumPipe } from '@nestjs/common';
 import { SupplyCategory } from '../../../generated/prisma/client.js';
 import { AddProductDto } from './dto/add-product.dto.js';
 import { Throttle } from '@nestjs/throttler';
+import {
+  THROTTLE,
+  throttleOptions,
+} from '../../../common/http/throttle.constants.js';
+import { ExpectedUpdatedAtQuery } from '../../../common/dto/expected-updated-at-query.decorator.js';
 import { ParseIdPipe } from '../../../common/pipes/parse-id.pipe.js';
+import type { AuthRequest } from '../../../common/auth/auth-request.js';
 
 @Controller('orders')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -60,19 +64,19 @@ export class OrdersController {
   async getSheetItems(
     @Param('sheetId', ParseIdPipe)
     sheetId: number,
-    @Req() req: { user: { role: string } },
+    @Req() req: AuthRequest,
   ) {
     return this.ordersService.getSheetItemsService(sheetId, req.user.role);
   }
 
   @Post('sheet/:sheetId/night-save')
-  @Throttle({ default: { limit: 60, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.SAVE))
   @Roles('EMPLOYEE')
   @HttpCode(200)
   async saveNightEntries(
     @Param('sheetId', ParseIdPipe) sheetId: number,
     @Body() dto: SaveNightEntriesRequestDto,
-    @Req() req: Request & { user: { id: number } },
+    @Req() req: AuthRequest,
   ) {
     return await this.ordersService.saveNightEntriesService(
       sheetId,
@@ -83,14 +87,14 @@ export class OrdersController {
   }
 
   @Post('sheet/:sheetId/morning-save')
-  @Throttle({ default: { limit: 60, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.SAVE))
   @Roles('EMPLOYEE')
   @HttpCode(200)
   async saveMorningEntries(
     @Param('sheetId', ParseIdPipe)
     sheetId: number,
     @Body() dto: SaveMorningEntriesRequestDto,
-    @Req() req: Request & { user: { id: number } },
+    @Req() req: AuthRequest,
   ) {
     return this.ordersService.saveMorningEntriesService(
       sheetId,
@@ -102,52 +106,47 @@ export class OrdersController {
   }
 
   @Post('sheet/:sheetId/products')
+  @Throttle(throttleOptions(THROTTLE.SAVE))
   @Roles('EMPLOYEE')
   @HttpCode(200)
   async addProduct(
     @Param('sheetId', ParseIdPipe) sheetId: number,
     @Body() dto: AddProductDto,
-    @Req() req: Request & { user: { id: number } },
+    @Req() req: AuthRequest,
   ) {
     return this.ordersService.addProductToSheet(sheetId, dto, req.user.id);
   }
 
   // OD-17: admin only, REOPENED papers only. dryRun reports without writing.
   @Post('paper/:paperId/reprice')
-  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.ADMIN_HEAVY))
   @Roles('ADMIN')
   @HttpCode(200)
   async repricePaper(
     @Param('paperId', ParseIdPipe) paperId: number,
     @Body() dto: RepriceOrdersDto,
-    @Req() req: Request & { user: { id: number } },
+    @Req() req: AuthRequest,
   ) {
     return this.orderRepriceService.reprice(paperId, dto, req.user);
   }
 
   @Delete('sheet/:sheetId/products/:productId')
+  @Throttle(throttleOptions(THROTTLE.SAVE))
   @Roles('EMPLOYEE')
   @HttpCode(200)
   async removeProduct(
     @Param('sheetId', ParseIdPipe) sheetId: number,
     @Param('productId', ParseIdPipe) productId: number,
-    @Query('expectedUpdatedAt') expectedUpdatedAt?: string,
-    @Req() req?: Request & { user: { id: number } },
+    @ExpectedUpdatedAtQuery() token: string | null,
+    @Req() req: AuthRequest,
   ) {
-    // OD-12.7: omission is invalid. Explicit null is sent as the literal text "null".
-    if (expectedUpdatedAt === undefined || expectedUpdatedAt === '') {
-      throw new BadRequestException(
-        'expectedUpdatedAt is required. Send the last itemsUpdatedAt, or the literal "null" if the sheet has never been saved.',
-      );
-    }
-    // a query string cannot carry a JSON null, so the literal text "null" is the
-    // explicit-null token; any other value is parsed by the service
-    const token = expectedUpdatedAt === 'null' ? null : expectedUpdatedAt;
+    // C5 / OD-12.7: the shared query-token decorator owns omission/blank/null
+    // handling; the service keeps the ISO parse and compare order.
     return this.ordersService.removeProductFromSheet(
       sheetId,
       productId,
       token,
-      req?.user.id ?? null,
+      req.user.id,
     );
   }
 }

@@ -38,6 +38,7 @@ import {
 } from '../dependencies/dependency.constant.js';
 import { DairyTraysRepository } from '../dairy-trays/dairy-trays.repository.js';
 import { runSerializableTransaction } from '../../../common/transactions/transaction-runner.js';
+import { runReadSnapshot } from '../../../common/transactions/read-snapshot.js';
 import { WorkflowBuilder } from '../workflow/workflow.builder.js';
 import { PropagationOutboxRepository } from '../propagation-queue/propagation-outbox.repository.js';
 import { PROPAGATION_OUTBOX_PROBLEM_AFTER_MS } from '../propagation-queue/propagation-queue.constants.js';
@@ -531,12 +532,10 @@ export class PaperService {
   // enough and it never competes with employees' saves the way a serializable
   // transaction can.
   async getReadinessService(paperId: number) {
-    return this.prisma.$transaction(
+    return runReadSnapshot(
+      this.prisma,
       (tx) => this.paperValidationService.getReadiness(paperId, tx),
-      {
-        isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
-        timeout: PAPER_TRANSACTION_TIMEOUT_MS,
-      },
+      { timeoutMs: PAPER_TRANSACTION_TIMEOUT_MS },
     );
   }
 
@@ -856,23 +855,26 @@ export class PaperService {
   async retryFailedPropagationService(paperId: number, actor: PaperActor) {
     await this.findPaperOrThrow(paperId);
 
-    const requeued = await this.prisma.$transaction(async (tx) => {
-      const count =
-        await this.propagationOutboxRepository.requeueFailedForPaper(
-          paperId,
-          tx,
-        );
+    const requeued = await runSerializableTransaction(
+      this.prisma,
+      async (tx) => {
+        const count =
+          await this.propagationOutboxRepository.requeueFailedForPaper(
+            paperId,
+            tx,
+          );
 
-      if (count > 0) {
-        await this.audit(tx, actor, {
-          paperId,
-          action: PaperAuditAction.PROPAGATION_RETRIED,
-          details: { requeued: count },
-        });
-      }
+        if (count > 0) {
+          await this.audit(tx, actor, {
+            paperId,
+            action: PaperAuditAction.PROPAGATION_RETRIED,
+            details: { requeued: count },
+          });
+        }
 
-      return count;
-    });
+        return count;
+      },
+    );
 
     return {
       requeued,
@@ -890,29 +892,33 @@ export class PaperService {
   ) {
     await this.findPaperOrThrow(paperId);
 
-    const dismissed = await this.prisma.$transaction(async (tx) => {
-      const rows = await this.propagationOutboxRepository.dismissFailedForPaper(
-        paperId,
-        tx,
-      );
+    const dismissed = await runSerializableTransaction(
+      this.prisma,
+      async (tx) => {
+        const rows =
+          await this.propagationOutboxRepository.dismissFailedForPaper(
+            paperId,
+            tx,
+          );
 
-      if (rows.length > 0) {
-        await this.audit(tx, actor, {
-          paperId,
-          action: PaperAuditAction.PROPAGATION_DISMISSED,
-          reason,
-          details: {
-            dismissed: rows.map((r) => ({
-              id: r.id,
-              type: r.type,
-              lastError: r.last_error,
-            })),
-          },
-        });
-      }
+        if (rows.length > 0) {
+          await this.audit(tx, actor, {
+            paperId,
+            action: PaperAuditAction.PROPAGATION_DISMISSED,
+            reason,
+            details: {
+              dismissed: rows.map((r) => ({
+                id: r.id,
+                type: r.type,
+                lastError: r.last_error,
+              })),
+            },
+          });
+        }
 
-      return rows.length;
-    });
+        return rows.length;
+      },
+    );
 
     return {
       dismissed,
@@ -1000,7 +1006,7 @@ export class PaperService {
   async retryPropagationRowService(outboxId: number, actor: PaperActor) {
     const row = await this.findPropagationRowOrThrow(outboxId);
 
-    await this.prisma.$transaction(async (tx) => {
+    await runSerializableTransaction(this.prisma, async (tx) => {
       const count = await this.propagationOutboxRepository.requeueProblemRow(
         outboxId,
         PROPAGATION_OUTBOX_PROBLEM_AFTER_MS,
@@ -1030,7 +1036,7 @@ export class PaperService {
   ) {
     const row = await this.findPropagationRowOrThrow(outboxId);
 
-    await this.prisma.$transaction(async (tx) => {
+    await runSerializableTransaction(this.prisma, async (tx) => {
       const count = await this.propagationOutboxRepository.dismissProblemRow(
         outboxId,
         PROPAGATION_OUTBOX_PROBLEM_AFTER_MS,

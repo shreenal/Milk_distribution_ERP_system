@@ -116,12 +116,12 @@ describe('DY-04 throttling (own app instance with the real throttle guard)', () 
   });
   afterAll(() => tctx.close());
 
-  it('DY-04: 11th save, 6th reconcile and 6th recalculate within 60 s are 429; another user is unaffected', async () => {
+  it('DY-04: 61st save, 6th reconcile and 6th recalculate within 60 s are 429; another user is unaffected', async () => {
     const t = dtApi(tctx);
     const stale = new Date().toISOString();
     // Requests that fail validation still count against the limit.
     const badSave = (token: string) => t.save(MISSING, [], stale, { token });
-    for (let i = 0; i < 10; i++)
+    for (let i = 0; i < 60; i++)
       expect((await badSave(tctx.tokens.emp)).status).not.toBe(429);
     expect((await badSave(tctx.tokens.emp)).status).toBe(429);
     expect((await badSave(tctx.tokens.emp2)).status).not.toBe(429);

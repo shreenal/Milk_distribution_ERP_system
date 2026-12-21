@@ -20,6 +20,11 @@ import { Roles } from '../auth/roles.decorator.js';
 import { DeliverySession } from '../../../generated/prisma/client.js';
 import { Throttle } from '@nestjs/throttler';
 import { ParseIdPipe } from '../../../common/pipes/parse-id.pipe.js';
+import {
+  THROTTLE,
+  throttleOptions,
+} from '../../../common/http/throttle.constants.js';
+import type { AuthRequest } from '../../../common/auth/auth-request.js';
 // VA-1: no endpoint has an admin-only branch. ADMIN passes the EMPLOYEE role
 // through the hierarchy and is subject to exactly the same rules.
 @Controller('vehicle-allocations')
@@ -46,13 +51,13 @@ export class VehicleAllocationController {
   @Post(':paperId/vehicle-allocations')
   @HttpCode(200)
   @Roles('EMPLOYEE')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.SAVE))
   async saveVehicleAllocations(
     @Param('paperId', ParseIdPipe)
     paperId: number,
     @Body()
     dto: SaveVehicleAllocationDto,
-    @Req() req: { user: { id: number } },
+    @Req() req: AuthRequest,
   ) {
     return this.vehicleAllocationService.saveVehicleAllocations(
       paperId,
@@ -66,13 +71,13 @@ export class VehicleAllocationController {
   @Post(':paperId/vehicle-allocations/reconcile')
   @HttpCode(200)
   @Roles('EMPLOYEE')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.SAVE))
   async reconcileVehicleAllocations(
     @Param('paperId', ParseIdPipe)
     paperId: number,
     @Body()
     dto: ReconcileVehicleAllocationDto,
-    @Req() req: { user: { id: number } },
+    @Req() req: AuthRequest,
   ) {
     return this.vehicleAllocationService.reconcileVehicleAllocations(
       paperId,

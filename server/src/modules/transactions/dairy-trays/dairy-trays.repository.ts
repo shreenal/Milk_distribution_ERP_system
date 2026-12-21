@@ -5,6 +5,7 @@ import { PrismaOrTransaction } from '../../../types/transaction.types.js';
 import { touchIfTokenMatches } from '../../../common/prisma/touch-if-unchanged.util.js';
 import { obsoleteDerivedRows } from '../../../common/transactions/strategies/derived-ledger.strategy.js';
 import { buildDairyTrayKey } from './dairy-trays.util.js';
+import { bulkUpsert } from '../../../common/prisma/bulk-upsert.js';
 
 @Injectable()
 export class DairyTraysRepository {
@@ -43,30 +44,6 @@ export class DairyTraysRepository {
       where: {
         id: paperId,
       },
-    });
-  }
-
-  async getTrayTypes(db: PrismaOrTransaction = this.prisma) {
-    return db.master_tray_type.findMany({
-      where: {
-        is_active: true,
-      },
-
-      include: {
-        master_brand: true,
-      },
-
-      orderBy: [
-        {
-          master_brand: {
-            name: 'asc',
-          },
-        },
-
-        {
-          color: 'asc',
-        },
-      ],
     });
   }
 
@@ -110,57 +87,6 @@ export class DairyTraysRepository {
             master_brand: true,
           },
         },
-      },
-    });
-  }
-
-  async getPreviousPaper(
-    currentPaperId: number,
-    saleDate: Date,
-    db: PrismaOrTransaction = this.prisma,
-  ) {
-    return db.order_paper.findFirst({
-      where: {
-        id: {
-          not: currentPaperId,
-        },
-        sale_date: {
-          lt: saleDate,
-        },
-      },
-      orderBy: {
-        sale_date: 'desc',
-      },
-    });
-  }
-
-  async getPreviousTrayBalances(
-    dairyTrayPaperId: number,
-    db: PrismaOrTransaction = this.prisma,
-  ) {
-    return db.dairy_tray_transaction.findMany({
-      where: {
-        dairy_tray_paper_id: dairyTrayPaperId,
-      },
-      include: {
-        master_vehicle: true,
-
-        master_tray_type: {
-          include: {
-            master_brand: true,
-          },
-        },
-      },
-    });
-  }
-
-  async getVehicles(db: PrismaOrTransaction = this.prisma) {
-    return db.master_vehicle.findMany({
-      where: {
-        is_active: true,
-      },
-      orderBy: {
-        vehicle_name: 'asc',
       },
     });
   }
@@ -330,24 +256,46 @@ export class DairyTraysRepository {
 
     if (data.length === 0) return;
 
-    const values = Prisma.join(
-      data.map(
-        (d) =>
-          Prisma.sql`(${d.dairy_tray_paper_id}, ${d.vehicle_id}, ${d.tray_type_id}, ${d.delivery_session}::"DeliverySession", ${d.opening_balance}, ${d.trays_taken}, ${d.trays_returned}, ${d.closing_balance}, now())`,
-      ),
+    await bulkUpsert(
+      db,
+      {
+        table: 'dairy_tray_transaction',
+        columns: [
+          { name: 'dairy_tray_paper_id' },
+          { name: 'vehicle_id' },
+          { name: 'tray_type_id' },
+          { name: 'delivery_session', cast: 'DeliverySession' },
+          { name: 'opening_balance' },
+          { name: 'trays_taken' },
+          { name: 'trays_returned' },
+          { name: 'closing_balance' },
+          { name: 'updated_at', nowLocal: true },
+        ],
+        conflictColumns: [
+          'dairy_tray_paper_id',
+          'delivery_session',
+          'vehicle_id',
+          'tray_type_id',
+        ],
+        updateColumns: [
+          'opening_balance',
+          'trays_taken',
+          'trays_returned',
+          'closing_balance',
+          'updated_at',
+        ],
+      },
+      data.map((d) => [
+        d.dairy_tray_paper_id,
+        d.vehicle_id,
+        d.tray_type_id,
+        d.delivery_session,
+        d.opening_balance,
+        d.trays_taken,
+        d.trays_returned,
+        d.closing_balance,
+      ]),
     );
-
-    await db.$executeRaw(Prisma.sql`
-    INSERT INTO dairy_tray_transaction
-      (dairy_tray_paper_id, vehicle_id, tray_type_id, delivery_session, opening_balance, trays_taken, trays_returned, closing_balance, updated_at)
-    VALUES ${values}
-    ON CONFLICT (dairy_tray_paper_id, delivery_session, vehicle_id, tray_type_id)
-    DO UPDATE SET opening_balance = EXCLUDED.opening_balance,
-                  trays_taken = EXCLUDED.trays_taken,
-                  trays_returned = EXCLUDED.trays_returned,
-                  closing_balance = EXCLUDED.closing_balance,
-                  updated_at = EXCLUDED.updated_at
-  `);
   }
 
   async getNextPaper(

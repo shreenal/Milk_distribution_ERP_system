@@ -131,7 +131,7 @@ describe('Purchase access & request shape', () => {
     expect(re.status, body(re)).toBe(200);
   });
 
-  it('PU-05 11th save / 11th sign-off in 60 s → 429; 6th recalculate → 429; another user unaffected', async () => {
+  it('PU-05 61st save / 61st sign-off in 60 s → 429; 6th recalculate → 429; another user unaffected', async () => {
     const t = await createOrdersTestContext({
       throttle: true,
       modules: [PurchaseModule],
@@ -142,12 +142,12 @@ describe('Purchase access & request shape', () => {
       // empty save with nothing stored: a clean no-op 200 that still counts
       const save = (tok: string) =>
         tapi.save(s.paperId, [], null, { token: tok });
-      for (let i = 1; i <= 10; i++)
+      for (let i = 1; i <= 60; i++)
         expect((await save(t.tokens.emp)).status, `save ${i}`).toBe(200);
       expect((await save(t.tokens.emp)).status).toBe(429);
       expect((await save(t.tokens.admin)).status).toBe(200);
       // sign-off: 400 (allocation exists) still counts towards the limit
-      for (let i = 1; i <= 10; i++)
+      for (let i = 1; i <= 60; i++)
         expect(
           (await tapi.signOff(s.paperId, null)).status,
           `signoff ${i}`,

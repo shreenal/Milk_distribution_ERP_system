@@ -15,7 +15,8 @@ import {
 export class PropagationOutboxRelayService {
   private readonly logger = new Logger(PropagationOutboxRelayService.name);
   private running = false;
-
+  // Tests may shorten this; production uses the constant.
+  private dispatchTimeoutMs = PROPAGATION_OUTBOX_DISPATCH_TIMEOUT_MS;
   constructor(
     private readonly outboxRepository: PropagationOutboxRepository,
     private readonly propagationQueueService: PropagationQueueService,
@@ -73,7 +74,7 @@ export class PropagationOutboxRelayService {
     try {
       await this.withTimeout(
         this.enqueueByType(row),
-        PROPAGATION_OUTBOX_DISPATCH_TIMEOUT_MS,
+        this.dispatchTimeoutMs,
         `Dispatch of outbox row ${row.id}`,
       );
     } catch (error) {

@@ -8,7 +8,6 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { Request } from 'express';
 
 import { PurchaseService } from './purchase.service.js';
 import { PurchaseAdminService } from './services/purchase-admin.service.js';
@@ -20,11 +19,12 @@ import { SavePurchaseDto } from './dto/purchase.dto.js';
 import { RecalculatePurchaseRatesDto } from './dto/recalculate-purchase-rates.dto.js';
 import { SignOffZeroAllocationDto } from './dto/sign-off-zero-allocation.dto.js';
 import { Throttle } from '@nestjs/throttler';
+import {
+  THROTTLE,
+  throttleOptions,
+} from '../../../common/http/throttle.constants.js';
 import { ParseIdPipe } from '../../../common/pipes/parse-id.pipe.js';
-
-type AuthRequest = Request & {
-  user: { id: number; username: string; role: string };
-};
+import type { AuthRequest } from '../../../common/auth/auth-request.js';
 
 @Controller('purchases')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -44,7 +44,7 @@ export class PurchaseController {
   @Post(':paperId')
   @HttpCode(200)
   @Roles('EMPLOYEE')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.SAVE))
   savePurchases(
     @Param('paperId', ParseIdPipe) paperId: number,
     @Body() dto: SavePurchaseDto,
@@ -57,7 +57,7 @@ export class PurchaseController {
   @Post(':paperId/recalculate-rates')
   @HttpCode(200)
   @Roles('ADMIN')
-  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.ADMIN_HEAVY))
   recalculateRates(
     @Param('paperId', ParseIdPipe) paperId: number,
     @Body() dto: RecalculatePurchaseRatesDto,
@@ -70,7 +70,7 @@ export class PurchaseController {
   @Post(':paperId/sign-off-zero-allocation')
   @HttpCode(200)
   @Roles('EMPLOYEE')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.SAVE))
   signOffZeroAllocation(
     @Param('paperId', ParseIdPipe) paperId: number,
     @Body() dto: SignOffZeroAllocationDto,

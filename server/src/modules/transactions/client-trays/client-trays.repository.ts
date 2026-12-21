@@ -10,6 +10,7 @@ import { Prisma } from '../../../generated/prisma/client.js';
 import { touchIfTokenMatches } from '../../../common/prisma/touch-if-unchanged.util.js';
 import { buildClientTrayKey } from '../../../common/utils/client-tray-key.util.js';
 import { obsoleteDerivedRows } from '../../../common/transactions/strategies/derived-ledger.strategy.js';
+import { bulkUpsert } from '../../../common/prisma/bulk-upsert.js';
 
 @Injectable()
 export class ClientTraysRepository {
@@ -133,30 +134,6 @@ export class ClientTraysRepository {
       },
     });
   }
-
-  // async getTrayTypes(db: PrismaOrTransaction = this.prisma) {
-  //   return db.master_tray_type.findMany({
-  //     where: {
-  //       is_active: true,
-  //     },
-
-  //     include: {
-  //       master_brand: true,
-  //     },
-
-  //     orderBy: [
-  //       {
-  //         master_brand: {
-  //           name: 'asc',
-  //         },
-  //       },
-
-  //       {
-  //         color: 'asc',
-  //       },
-  //     ],
-  //   });
-  // }
 
   // Decision 10: inactive tray types with open balances stay visible, so the
   // grid needs every tray type, not only the active ones. The builder marks
@@ -305,24 +282,46 @@ export class ClientTraysRepository {
 
     if (entries.length === 0) return;
 
-    const values = Prisma.join(
-      entries.map(
-        (e) =>
-          Prisma.sql`(${e.order_sheet_id}, ${e.client_id}, ${e.tray_type_id}, ${e.category}::"SupplyCategory", ${e.opening_balance}, ${e.trays_taken}, ${e.trays_returned}, ${e.closing_balance}, now())`,
-      ),
+    await bulkUpsert(
+      db,
+      {
+        table: 'client_tray_transaction',
+        columns: [
+          { name: 'order_sheet_id' },
+          { name: 'client_id' },
+          { name: 'tray_type_id' },
+          { name: 'category', cast: 'SupplyCategory' },
+          { name: 'opening_balance' },
+          { name: 'trays_taken' },
+          { name: 'trays_returned' },
+          { name: 'closing_balance' },
+          { name: 'updated_at', nowLocal: true },
+        ],
+        conflictColumns: [
+          'order_sheet_id',
+          'client_id',
+          'tray_type_id',
+          'category',
+        ],
+        updateColumns: [
+          'opening_balance',
+          'trays_taken',
+          'trays_returned',
+          'closing_balance',
+          'updated_at',
+        ],
+      },
+      entries.map((e) => [
+        e.order_sheet_id,
+        e.client_id,
+        e.tray_type_id,
+        e.category,
+        e.opening_balance,
+        e.trays_taken,
+        e.trays_returned,
+        e.closing_balance,
+      ]),
     );
-
-    await db.$executeRaw(Prisma.sql`
-    INSERT INTO client_tray_transaction
-      (order_sheet_id, client_id, tray_type_id, category, opening_balance, trays_taken, trays_returned, closing_balance, updated_at)
-    VALUES ${values}
-    ON CONFLICT (order_sheet_id, client_id, tray_type_id, category)
-    DO UPDATE SET opening_balance = EXCLUDED.opening_balance,
-                  trays_taken = EXCLUDED.trays_taken,
-                  trays_returned = EXCLUDED.trays_returned,
-                  closing_balance = EXCLUDED.closing_balance,
-                  updated_at = EXCLUDED.updated_at
-  `);
   }
 
   /**

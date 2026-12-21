@@ -80,16 +80,14 @@ export function assertPurchaseToken(
   existing: { updated_at: Date } | null,
   expected: string | null,
 ): Date | null {
-  const parsed = optimisticConcurrency.parseExpectedUpdatedAt(
+  return optimisticConcurrency.assertTokenMatches(
+    existing?.updated_at ?? null,
     expected,
-    PURCHASE_ERROR_MESSAGES.INVALID_EXPECTED_UPDATED_AT,
+    {
+      invalidMessage: PURCHASE_ERROR_MESSAGES.INVALID_EXPECTED_UPDATED_AT,
+      mismatch: () => new ConflictException(STALE_DATA_MESSAGE),
+    },
   );
-  if (
-    !optimisticConcurrency.tokenMatches(existing?.updated_at ?? null, parsed)
-  ) {
-    throw new ConflictException(STALE_DATA_MESSAGE);
-  }
-  return parsed;
 }
 
 export const entryProductLabel = (e: {

@@ -28,6 +28,7 @@ export class DistributorTransferRepository {
       where: {
         order_sheet: {
           order_paper_id: paperId,
+          no_operation: false,
         },
       },
 
@@ -124,7 +125,7 @@ export class DistributorTransferRepository {
     });
   }
 
-  async replaceDistributorTransfers(
+  async planDistributorTransferDiff(
     orderPaperId: number,
     data: Prisma.distributor_transferCreateManyInput[],
     db: PrismaOrTransaction = this.prisma,
@@ -133,10 +134,7 @@ export class DistributorTransferRepository {
       where: { order_paper_id: orderPaperId },
     });
 
-    const { toDelete, toInsert, toUpdate } = diffByKey<
-      (typeof existing)[number],
-      (typeof data)[number]
-    >(
+    const diff = diffByKey<(typeof existing)[number], (typeof data)[number]>(
       existing,
       data,
       (row) =>
@@ -148,6 +146,26 @@ export class DistributorTransferRepository {
         // legacy rows without a label get one; a stored label is never rewritten
         (existingRow.product_label === null && !!incomingRow.product_label),
     );
+    return {
+      ...diff,
+      changed:
+        diff.toDelete.length > 0 ||
+        diff.toInsert.length > 0 ||
+        diff.toUpdate.length > 0,
+    };
+  }
+
+  async replaceDistributorTransfers(
+    orderPaperId: number,
+    data: Prisma.distributor_transferCreateManyInput[],
+    db: PrismaOrTransaction = this.prisma,
+    planned?: Awaited<
+      ReturnType<DistributorTransferRepository['planDistributorTransferDiff']>
+    >,
+  ) {
+    const { toDelete, toInsert, toUpdate } =
+      planned ??
+      (await this.planDistributorTransferDiff(orderPaperId, data, db));
     if (toDelete.length > 0) {
       await db.distributor_transfer.deleteMany({
         where: { id: { in: toDelete.map((r) => r.id) } },

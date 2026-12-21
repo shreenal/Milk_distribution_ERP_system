@@ -32,7 +32,6 @@ function isSensitiveColumn(tableName: string, columnName: string): boolean {
   return SENSITIVE_COLUMNS[tableName]?.includes(columnName) ?? false;
 }
 
-
 if (!DATABASE_URL) {
   throw new Error('DATABASE_URL is not defined in .env');
 }
@@ -51,10 +50,10 @@ function formatValue(value: unknown): string {
   }
 
   if (value instanceof Date) {
-  return value.toLocaleString('sv-SE', {
-    timeZone: 'Asia/Calcutta',
-  });
-}
+    return value.toLocaleString('sv-SE', {
+      timeZone: 'Asia/Calcutta',
+    });
+  }
 
   if (typeof value === 'object') {
     return JSON.stringify(value);
@@ -64,9 +63,7 @@ function formatValue(value: unknown): string {
 }
 
 function escapeMarkdown(value: string): string {
-  return value
-    .replace(/\|/g, '\\|')
-    .replace(/\r?\n/g, '<br>');
+  return value.replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>');
 }
 
 async function getTables(): Promise<string[]> {
@@ -154,10 +151,7 @@ async function getRows(tableName: string): Promise<Record<string, unknown>[]> {
   return result.rows;
 }
 
-function buildColumnsSection(
-  columns: Column[],
-  primaryKeys: string[],
-): string {
+function buildColumnsSection(columns: Column[], primaryKeys: string[]): string {
   let output = `| Column | Type | Nullable | Default | Primary Key |\n`;
   output += `|---|---|---|---|---|\n`;
 
@@ -227,7 +221,7 @@ async function main(): Promise<void> {
 
   console.log('Connected.');
 
-const result = await client.query(`
+  const result = await client.query(`
   SELECT
     current_database() AS database,
     current_user AS user,
@@ -237,9 +231,9 @@ const result = await client.query(`
     current_setting('TimeZone') AS timezone;
 `);
 
-console.log('NODE CONNECTION:', result.rows[0]);
+  console.log('NODE CONNECTION:', result.rows[0]);
 
-const orderPaper = await client.query(`
+  const orderPaper = await client.query(`
   SELECT
     id,
     order_date,
@@ -251,8 +245,8 @@ const orderPaper = await client.query(`
   WHERE id = 1;
 `);
 
-console.log('NODE ORDER PAPER:', orderPaper.rows[0]);
-console.log('NODE POSTGRES RESULT:', result.rows);
+  console.log('NODE ORDER PAPER:', orderPaper.rows[0]);
+  console.log('NODE POSTGRES RESULT:', result.rows);
 
   const tables = await getTables();
 

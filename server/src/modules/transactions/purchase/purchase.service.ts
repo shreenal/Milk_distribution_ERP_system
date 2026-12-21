@@ -35,12 +35,13 @@ import { DeliverySession, Prisma } from '../../../generated/prisma/client.js';
 import { PurchaseRateDefault } from '../../../types/purchase.types.js';
 import { DairyTraysRepository } from '../dairy-trays/dairy-trays.repository.js';
 import { TrayCalculationService } from '../../../common/calculators/tray-calculation.service.js';
-import { TRANSACTION_CONFIG } from '../../../common/transactions/transaction.constants.js';
-import { runSerializableTransaction } from '../../../common/transactions/transaction-runner.js';
+import { runTransactionSave } from '../../../common/transactions/transaction-save-pipeline.js';
+import { runReadSnapshot } from '../../../common/transactions/read-snapshot.js';
 import { buildPurchaseKey } from '../../../common/utils/allocation-key.util.js';
 import { assertPurchaseToken, rateKey } from './purchase.util.js';
 import { describeProduct } from '../vehicle-allocation/vehicle-allocation.util.js';
 import { recordChange } from '../../../common/audit/change-audit.js';
+import { AUDIT_ACTIONS } from '../../../common/audit/audit-actions.constants.js';
 
 export type PurchaseActor = { id: number; role: string };
 
@@ -72,229 +73,221 @@ export class PurchaseService {
   // ---------------------------------------------------------------------
 
   async getPurchases(paperId: number) {
-    return this.prisma.$transaction(
-      async (tx) => {
-        const paper = await this.purchaseRepository.findOrderPaperById(
+    return runReadSnapshot(this.prisma, async (tx) => {
+      const paper = await this.purchaseRepository.findOrderPaperById(
+        paperId,
+        tx,
+      );
+      if (!paper) {
+        throw new NotFoundException(MSG.ORDER_PAPER_NOT_FOUND);
+      }
+
+      const workflow = this.workflowBuilder.buildPurchasesWorkflow(
+        paper.status,
+      );
+
+      const orderItems =
+        await this.orderItemsRepository.getOrderItemsWithSupplyContextByPaperId(
           paperId,
           tx,
         );
-        if (!paper) {
-          throw new NotFoundException(MSG.ORDER_PAPER_NOT_FOUND);
-        }
-
-        const workflow = this.workflowBuilder.buildPurchasesWorkflow(
-          paper.status,
-        );
-
-        const orderItems =
-          await this.orderItemsRepository.getOrderItemsWithSupplyContextByPaperId(
-            paperId,
-            tx,
-          );
-        const summaries = this.allocationSummaryBuilder.build(orderItems);
-        const allocations =
-          await this.purchaseRepository.findVehicleAllocationsByPaperId(
-            paperId,
-            tx,
-          );
-
-        const purchasePaper = await this.purchaseRepository.findPurchasePaper(
+      const summaries = this.allocationSummaryBuilder.build(orderItems);
+      const allocations =
+        await this.purchaseRepository.findVehicleAllocationsByPaperId(
           paperId,
           tx,
         );
-        const purchaseEntries = purchasePaper
-          ? await this.purchaseRepository.findPurchaseEntries(
-              purchasePaper.id,
+
+      const purchasePaper = await this.purchaseRepository.findPurchasePaper(
+        paperId,
+        tx,
+      );
+      const purchaseEntries = purchasePaper
+        ? await this.purchaseRepository.findPurchaseEntries(
+            purchasePaper.id,
+            tx,
+          )
+        : [];
+
+      const grids = this.purchaseBuilder.applyVehicleAllocations(
+        this.purchaseBuilder.buildPurchaseGrids(summaries, allocations),
+        allocations,
+      );
+
+      // Live default rates only for cells that are not saved (saved cells are FROZEN).
+      const savedKeys = new Set(
+        purchaseEntries.map((e) => buildPurchaseKey(e)),
+      );
+      const allocKey = (a: (typeof allocations)[number]) =>
+        buildPurchaseKey({
+          vehicleId: a.vehicle_id,
+          distributorId: a.distributor_id,
+          category: a.category,
+          productId: a.product_id,
+          deliverySession: a.vehicle_allocation_paper.delivery_session,
+        });
+      const unsaved = allocations.filter((a) => !savedKeys.has(allocKey(a)));
+
+      const linkMap: Awaited<
+        ReturnType<PurchaseRepository['getProductLinksBatch']>
+      > =
+        unsaved.length > 0
+          ? await this.purchaseRepository.getProductLinksBatch(
+              unsaved.map((a) => ({
+                distributorId: a.distributor_id,
+                productId: a.product_id,
+              })),
               tx,
+              true,
             )
+          : new Map<
+              string,
+              Awaited<
+                ReturnType<PurchaseRepository['getProductLinksBatch']>
+              > extends Map<string, infer T>
+                ? T
+                : never
+            >();
+
+      const requests = unsaved.flatMap((a) => {
+        const link = linkMap.get(`${a.distributor_id}_${a.product_id}`);
+        return link
+          ? [
+              {
+                productLinkId: link.id,
+                effectiveDate:
+                  this.purchaseCommercialService.resolveGatepassDateFor(
+                    paper.sale_date,
+                    a.master_product.master_brand.gatepass_date_policy,
+                  ),
+              },
+            ]
           : [];
-
-        const grids = this.purchaseBuilder.applyVehicleAllocations(
-          this.purchaseBuilder.buildPurchaseGrids(summaries, allocations),
-          allocations,
+      });
+      const rateMap =
+        await this.purchaseRepository.findProductLinkRatesForDateBatch(
+          requests,
+          tx,
         );
 
-        // Live default rates only for cells that are not saved (saved cells are FROZEN).
-        const savedKeys = new Set(
-          purchaseEntries.map((e) => buildPurchaseKey(e)),
-        );
-        const allocKey = (a: (typeof allocations)[number]) =>
-          buildPurchaseKey({
-            vehicleId: a.vehicle_id,
-            distributorId: a.distributor_id,
-            category: a.category,
-            productId: a.product_id,
-            deliverySession: a.vehicle_allocation_paper.delivery_session,
-          });
-        const unsaved = allocations.filter((a) => !savedKeys.has(allocKey(a)));
-
-        const linkMap: Awaited<
-          ReturnType<PurchaseRepository['getProductLinksBatch']>
-        > =
-          unsaved.length > 0
-            ? await this.purchaseRepository.getProductLinksBatch(
-                unsaved.map((a) => ({
-                  distributorId: a.distributor_id,
-                  productId: a.product_id,
-                })),
-                tx,
-                true,
-              )
-            : new Map<
-                string,
-                Awaited<
-                  ReturnType<PurchaseRepository['getProductLinksBatch']>
-                > extends Map<string, infer T>
-                  ? T
-                  : never
-              >();
-
-        const requests = unsaved.flatMap((a) => {
-          const link = linkMap.get(`${a.distributor_id}_${a.product_id}`);
-          return link
-            ? [
-                {
-                  productLinkId: link.id,
-                  effectiveDate:
-                    this.purchaseCommercialService.resolveGatepassDateFor(
-                      paper.sale_date,
-                      a.master_product.master_brand.gatepass_date_policy,
-                    ),
-                },
-              ]
-            : [];
-        });
-        const rateMap =
-          await this.purchaseRepository.findProductLinkRatesForDateBatch(
-            requests,
-            tx,
-          );
-
-        // PD-48: a problem with one cell never fails the whole screen.
-        const rateDefaults: PurchaseRateDefault[] = unsaved.map((a) => {
-          const base = {
-            distributorId: a.distributor_id,
-            category: a.category,
-            vehicleId: a.vehicle_id,
-            productId: a.product_id,
-            deliverySession: a.vehicle_allocation_paper.delivery_session,
-          };
-          const missing = (
-            issue: PurchaseRateDefault['rateIssue'],
-          ): PurchaseRateDefault => ({
-            ...base,
-            purchaseRate: null,
-            pricingQuantity: null,
-            rateStatus: 'MISSING_CONFIGURATION',
-            rateIssue: issue,
-          });
-
-          const link = linkMap.get(`${a.distributor_id}_${a.product_id}`);
-          if (!link) return missing('NO_ACTIVE_LINK');
-
-          const date = this.purchaseCommercialService.resolveGatepassDateFor(
-            paper.sale_date,
-            a.master_product.master_brand.gatepass_date_policy,
-          );
-          const rate = rateMap.get(rateKey(link.id, date));
-          if (!rate) return missing('NO_RATE');
-
-          const pricingQuantity =
-            a.master_product.product_order_unit?.pricing_quantity;
-          if (!pricingQuantity || Number(pricingQuantity) <= 0)
-            return missing('NO_ORDER_UNIT');
-
-          return {
-            ...base,
-            purchaseRate: Number(rate.purchase_rate),
-            pricingQuantity: Number(pricingQuantity),
-            gstPercentage: Number(a.master_product.gst_percentage ?? 0),
-            rateStatus: 'OK',
-          };
+      // PD-48: a problem with one cell never fails the whole screen.
+      const rateDefaults: PurchaseRateDefault[] = unsaved.map((a) => {
+        const base = {
+          distributorId: a.distributor_id,
+          category: a.category,
+          vehicleId: a.vehicle_id,
+          productId: a.product_id,
+          deliverySession: a.vehicle_allocation_paper.delivery_session,
+        };
+        const missing = (
+          issue: PurchaseRateDefault['rateIssue'],
+        ): PurchaseRateDefault => ({
+          ...base,
+          purchaseRate: null,
+          pricingQuantity: null,
+          rateStatus: 'MISSING_CONFIGURATION',
+          rateIssue: issue,
         });
 
-        const rated = this.purchaseBuilder.applyPurchaseRates(
-          grids,
-          rateDefaults,
-        );
-        const withEntries = this.purchaseBuilder.applyPurchaseEntries(
-          rated,
-          purchaseEntries,
-          allocations,
-        );
+        const link = linkMap.get(`${a.distributor_id}_${a.product_id}`);
+        if (!link) return missing('NO_ACTIVE_LINK');
 
-        // PD-7 (amended): an orphan is not drawn, so it carries no variance.
-        const orphanIds = new Set(
-          withEntries.orphanedEntries.map((o) => o.entryId),
+        const date = this.purchaseCommercialService.resolveGatepassDateFor(
+          paper.sale_date,
+          a.master_product.master_brand.gatepass_date_policy,
         );
-        const { hasCriticalShortfall } =
-          this.purchaseBuilder.applyVarianceMetadata(
-            withEntries,
-            allocations,
-            purchaseEntries.filter((e) => !orphanIds.has(e.id)),
-          );
-        const totals = this.purchaseBuilder.applyPurchaseTotals(withEntries);
+        const rate = rateMap.get(rateKey(link.id, date));
+        if (!rate) return missing('NO_RATE');
 
-        const hasStaleRows = withEntries.purchases.some((p) =>
-          p.rows.some((row) =>
-            Object.entries(row).some(
-              ([f, v]) => f.endsWith('_stale') && v === true,
-            ),
-          ),
-        );
-
-        // PD-47: morning demand exists but no active morning allocation rows.
-        const morningDemand = orderItems.some(
-          (i) =>
-            i.deliverySession === DeliverySession.MORNING && i.orderedQty > 0,
-        );
-        const hasMorningAllocation = allocations.some(
-          (a) =>
-            a.vehicle_allocation_paper.delivery_session ===
-              DeliverySession.MORNING && Number(a.allocated_qty) > 0,
-        );
-
-        const noAllocations = !allocations.some(
-          (a) => Number(a.allocated_qty) > 0,
-        );
+        const pricingQuantity =
+          a.master_product.product_order_unit?.pricing_quantity;
+        if (!pricingQuantity || Number(pricingQuantity) <= 0)
+          return missing('NO_ORDER_UNIT');
 
         return {
-          workflow,
-          // PD-82: amounts include GST (basic rate + the GST % frozen on the entry).
-          taxExclusive: false,
-          gstApplied: true,
-          hasPurchaseEntries: purchaseEntries.length > 0,
-          hasStaleRows,
-          hasCriticalShortfall,
-          morningAllocationPending: morningDemand && !hasMorningAllocation,
-          // PD-38 / PD-61 (amended): with no allocation the screen is empty.
-          // signOffRequired is true only when a sign-off is needed AND can be
-          // recorded now (purchases editable, PD-66).
-          zeroAllocation: {
-            noAllocations,
-            signedOffAt: purchasePaper?.signed_off_at ?? null,
-            signOffRequired:
-              noAllocations &&
-              !purchasePaper?.signed_off_at &&
-              workflow.editable,
-          },
-          orphanedEntries: withEntries.orphanedEntries,
-          purchasePaperUpdatedAt: purchasePaper?.updated_at ?? null,
-          totals: {
-            estimatedTotalAmount: totals.estimatedTotalAmount,
-            // every saved entry, including orphans
-            persistedTotalAmount: this.purchaseBuilder.sumAmounts(
-              purchaseEntries.map((e) => e.purchase_amount),
-            ),
-          },
-          purchases: withEntries.purchases,
+          ...base,
+          purchaseRate: Number(rate.purchase_rate),
+          pricingQuantity: Number(pricingQuantity),
+          gstPercentage: Number(a.master_product.gst_percentage ?? 0),
+          rateStatus: 'OK',
         };
-      },
-      {
-        isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
-        timeout: TRANSACTION_CONFIG.TIMEOUT_MS,
-      },
-    );
+      });
+
+      const rated = this.purchaseBuilder.applyPurchaseRates(
+        grids,
+        rateDefaults,
+      );
+      const withEntries = this.purchaseBuilder.applyPurchaseEntries(
+        rated,
+        purchaseEntries,
+        allocations,
+      );
+
+      // PD-7 (amended): an orphan is not drawn, so it carries no variance.
+      const orphanIds = new Set(
+        withEntries.orphanedEntries.map((o) => o.entryId),
+      );
+      const { hasCriticalShortfall } =
+        this.purchaseBuilder.applyVarianceMetadata(
+          withEntries,
+          allocations,
+          purchaseEntries.filter((e) => !orphanIds.has(e.id)),
+        );
+      const totals = this.purchaseBuilder.applyPurchaseTotals(withEntries);
+
+      const hasStaleRows = withEntries.purchases.some((p) =>
+        p.rows.some((row) =>
+          Object.entries(row).some(
+            ([f, v]) => f.endsWith('_stale') && v === true,
+          ),
+        ),
+      );
+
+      // PD-47: morning demand exists but no active morning allocation rows.
+      const morningDemand = orderItems.some(
+        (i) =>
+          i.deliverySession === DeliverySession.MORNING && i.orderedQty > 0,
+      );
+      const hasMorningAllocation = allocations.some(
+        (a) =>
+          a.vehicle_allocation_paper.delivery_session ===
+            DeliverySession.MORNING && Number(a.allocated_qty) > 0,
+      );
+
+      const noAllocations = !allocations.some(
+        (a) => Number(a.allocated_qty) > 0,
+      );
+
+      return {
+        workflow,
+        // PD-82: amounts include GST (basic rate + the GST % frozen on the entry).
+        taxExclusive: false,
+        gstApplied: true,
+        hasPurchaseEntries: purchaseEntries.length > 0,
+        hasStaleRows,
+        hasCriticalShortfall,
+        morningAllocationPending: morningDemand && !hasMorningAllocation,
+        // PD-38 / PD-61 (amended): with no allocation the screen is empty.
+        // signOffRequired is true only when a sign-off is needed AND can be
+        // recorded now (purchases editable, PD-66).
+        zeroAllocation: {
+          noAllocations,
+          signedOffAt: purchasePaper?.signed_off_at ?? null,
+          signOffRequired:
+            noAllocations && !purchasePaper?.signed_off_at && workflow.editable,
+        },
+        orphanedEntries: withEntries.orphanedEntries,
+        purchasePaperUpdatedAt: purchasePaper?.updated_at ?? null,
+        totals: {
+          estimatedTotalAmount: totals.estimatedTotalAmount,
+          // every saved entry, including orphans
+          persistedTotalAmount: this.purchaseBuilder.sumAmounts(
+            purchaseEntries.map((e) => e.purchase_amount),
+          ),
+        },
+        purchases: withEntries.purchases,
+      };
+    });
   }
 
   async savePurchases(
@@ -323,9 +316,8 @@ export class PurchaseService {
     // becomes 0; a blank on a never-saved entry is left out of the payload.
     const submitted = dto.entries.filter((e) => e.purchasedQty !== undefined);
 
-    const outcome = await runSerializableTransaction(
-      this.prisma,
-      async (tx) => {
+    return runTransactionSave(this.prisma, {
+      loadContext: async (tx) => {
         const logs: LogEntry[] = []; // written after commit, so a retry never duplicates them (PD-19)
 
         const paper = await this.purchaseRepository.findOrderPaperById(
@@ -361,7 +353,7 @@ export class PurchaseService {
         const explicit: ExplicitPurchaseEntry[] = submitted.flatMap((e) => {
           if (e.purchasedQty === null || e.purchasedQty === undefined) {
             return existingKeySet.has(buildPurchaseKey(e))
-              ? [{ ...e, purchasedQty: 0 } as ExplicitPurchaseEntry]
+              ? [{ ...e, purchasedQty: 0 }]
               : [];
           }
           return [e as ExplicitPurchaseEntry];
@@ -467,6 +459,7 @@ export class PurchaseService {
           data: Prisma.purchase_entryUncheckedUpdateInput;
         }[] = [];
         const trayLogs: Record<string, unknown>[] = [];
+        const saveAuditChanges: Record<string, unknown>[] = [];
         const pricingProblems: string[] = [];
         const shortfallWarnings: Record<string, unknown>[] = [];
 
@@ -515,16 +508,36 @@ export class PurchaseService {
               (existing.tray_type_id ?? null) !== trayTypeId;
 
             if (changed) {
-              updates.push({
-                id: existing.id,
-                data: {
-                  purchased_qty: entry.purchasedQty,
-                  purchase_taxable_amount: billing.taxableAmount,
-                  purchase_gst_amount: billing.gstAmount,
-                  purchase_amount: amount,
-                  source_allocation_id: allocation.id,
-                  source_allocated_qty: allocation.allocated_qty,
-                  tray_type_id: trayTypeId,
+              const data = {
+                purchased_qty: entry.purchasedQty,
+                purchase_taxable_amount: billing.taxableAmount,
+                purchase_gst_amount: billing.gstAmount,
+                purchase_amount: amount,
+                source_allocation_id: allocation.id,
+                source_allocated_qty: allocation.allocated_qty,
+                tray_type_id: trayTypeId,
+              };
+              updates.push({ id: existing.id, data });
+              saveAuditChanges.push({
+                kind: 'UPDATE',
+                entryId: existing.id,
+                key: buildPurchaseKey(existing),
+                before: {
+                  purchasedQty: Number(existing.purchased_qty),
+                  purchaseAmount: Number(existing.purchase_amount),
+                  sourceAllocationId: existing.source_allocation_id,
+                  sourceAllocatedQty:
+                    existing.source_allocated_qty === null
+                      ? null
+                      : Number(existing.source_allocated_qty),
+                  trayTypeId: existing.tray_type_id,
+                },
+                after: {
+                  purchasedQty: entry.purchasedQty,
+                  purchaseAmount: amount,
+                  sourceAllocationId: allocation.id,
+                  sourceAllocatedQty: Number(allocation.allocated_qty),
+                  trayTypeId,
                 },
               });
               noteShortfall(a);
@@ -611,6 +624,19 @@ export class PurchaseService {
             pricing_quantity: pricingQuantity,
             pricing_unit: orderUnit.pricing_unit,
           });
+          saveAuditChanges.push({
+            kind: 'INSERT',
+            key: a.key,
+            after: {
+              vehicleId: entry.vehicleId,
+              deliverySession: entry.deliverySession,
+              distributorId: entry.distributorId,
+              category: entry.category,
+              productId: entry.productId,
+              purchasedQty: entry.purchasedQty,
+              purchaseAmount: billing.purchaseAmount,
+            },
+          });
           noteShortfall(a);
         }
 
@@ -627,6 +653,13 @@ export class PurchaseService {
         for (const [id, tray] of trayOverrides) {
           if (handled.has(id)) continue;
           trayOnly.push({ id, tray });
+          saveAuditChanges.push({
+            kind: 'TRAY_UPDATE',
+            entryId: id,
+            key: buildPurchaseKey(existingById.get(id)!),
+            before: { trayTypeId: existingById.get(id)!.tray_type_id },
+            after: { trayTypeId: tray },
+          });
           trayLogs.push({
             entryId: id,
             oldTrayTypeId: existingById.get(id)!.tray_type_id,
@@ -651,34 +684,146 @@ export class PurchaseService {
           });
         }
 
-        if (!entriesChanged) {
-          return {
-            logs,
-            response: {
-              success: true,
-              changed: false,
-              purchasePaperUpdatedAt:
-                existingPaper?.updated_at.toISOString() ?? null,
-              deletedEntryIds: [] as number[],
-              ignoredEntries: ignored,
-              shortfallWarnings,
-            },
-          };
-        }
+        return {
+          logs,
+          paper,
+          existingPaper,
+          expectedToken,
+          paperId_: 0,
+          token: null as Date | null,
+          inserts,
+          updates,
+          trayOnly,
+          deleteIds,
+          existingById,
+          ignored,
+          shortfallWarnings,
+          saveAuditChanges,
+          trayLogs,
+          entriesChanged,
+        };
+      },
+      plan: (context, tx) => ({
+        changed: context.entriesChanged,
+        // PD-86 (C2): every real ordinary insert/update save writes one
+        // PURCHASE_SAVED row with before/after values in the same transaction.
+        audit: () =>
+          context.saveAuditChanges.length > 0
+            ? {
+                entity: 'purchase_paper',
+                entityId: context.paperId_,
+                paperId,
+                action: AUDIT_ACTIONS.PURCHASE_SAVED,
+                userId: actor.id,
+                details: { changes: context.saveAuditChanges },
+              }
+            : null,
+        write: async () => {
+          const paperId_ = context.paperId_;
+          await this.purchaseRepository.deletePurchaseEntriesByIds(
+            paperId_,
+            [...context.deleteIds],
+            tx,
+          );
+          for (const u of context.updates)
+            await this.purchaseRepository.updatePurchaseEntry(u.id, u.data, tx);
+          for (const t of context.trayOnly)
+            await this.purchaseRepository.updatePurchaseEntry(
+              t.id,
+              { tray_type_id: t.tray },
+              tx,
+            );
+          await this.purchaseRepository.createPurchaseEntries(
+            context.inserts.map((r) => ({
+              ...r,
+              purchase_paper_id: paperId_,
+            })),
+            tx,
+          );
 
+          // Dairy-tray recalculation rebuilds from current state, so a retry is idempotent (PD-19).
+          await this.dependencyOrchestrator.execute(
+            DEPENDENCY_MODULES.PURCHASE,
+            DEPENDENCY_TRIGGERS.ON_SAVE,
+            { paperId, tx },
+          );
+
+          // PD-35 (amended): the admin override is also on record in the paper audit log.
+          if (dto.reevaluateTrays && context.trayLogs.length > 0) {
+            await this.purchaseRepository.createTrayReevaluationAudit(
+              {
+                paperId,
+                userId: actor.id,
+                status: context.paper.status,
+                reason: dto.reason ?? 'Tray re-evaluation',
+                details: {
+                  changes: context.trayLogs as Prisma.InputJsonValue[],
+                },
+              },
+              tx,
+            );
+          }
+          if (context.deleteIds.size > 0) {
+            const oldValues = [...context.deleteIds].map((id) => {
+              const e = context.existingById.get(id)!;
+              return {
+                entryId: id,
+                key: buildPurchaseKey(e),
+                purchasedQty: Number(e.purchased_qty),
+                purchaseAmount: Number(e.purchase_amount),
+              };
+            });
+            // H-3: durable record, same transaction as the delete.
+            await recordChange(tx, {
+              entity: 'purchase_entry',
+              paperId,
+              action: dto.purgeAll
+                ? AUDIT_ACTIONS.PURCHASE_PURGE_ALL
+                : AUDIT_ACTIONS.PURCHASE_DELETE_ENTRIES,
+              userId: actor.id,
+              details: { reason: dto.reason ?? null, oldValues },
+            });
+            context.logs.push({
+              level: 'log',
+              payload: {
+                action: dto.purgeAll
+                  ? AUDIT_ACTIONS.PURCHASE_PURGE_ALL
+                  : AUDIT_ACTIONS.PURCHASE_DELETE_ENTRIES,
+                paperId,
+                userId: actor.id,
+                reason: dto.reason ?? null,
+                oldValues,
+              },
+            });
+          }
+          if (context.trayLogs.length > 0) {
+            context.logs.push({
+              level: 'log',
+              payload: {
+                action: 'PURCHASE_TRAY_REEVALUATION',
+                paperId,
+                userId: actor.id,
+                reason: dto.reason ?? null,
+                newValues: context.trayLogs,
+              },
+            });
+          }
+        },
+      }),
+      currentToken: ({ existingPaper }) => existingPaper?.updated_at ?? null,
+      advanceToken: async (context, tx) => {
         // Advance the token (first save creates the header), then write.
-        let paperId_: number;
         let token: Date;
-        if (existingPaper) {
+        if (context.existingPaper) {
           const touch =
             await this.purchaseRepository.touchPurchasePaperIfTokenMatches(
-              existingPaper.id,
-              expectedToken!,
+              context.existingPaper.id,
+              context.expectedToken!,
               tx,
             );
           if (touch.count !== 1)
             throw new ConflictException(STALE_DATA_MESSAGE);
-          paperId_ = existingPaper.id;
+          context.paperId_ = context.existingPaper.id;
           token = touch.touchedAt;
         } else {
           const created = await this.purchaseRepository.createPurchasePaper(
@@ -686,113 +831,25 @@ export class PurchaseService {
             undefined,
             tx,
           );
-          paperId_ = created.id;
+          context.paperId_ = created.id;
           token = created.updated_at;
         }
-
-        await this.purchaseRepository.deletePurchaseEntriesByIds(
-          paperId_,
-          [...deleteIds],
-          tx,
-        );
-        for (const u of updates)
-          await this.purchaseRepository.updatePurchaseEntry(u.id, u.data, tx);
-        for (const t of trayOnly)
-          await this.purchaseRepository.updatePurchaseEntry(
-            t.id,
-            { tray_type_id: t.tray },
-            tx,
-          );
-        await this.purchaseRepository.createPurchaseEntries(
-          inserts.map((r) => ({
-            ...r,
-            purchase_paper_id: paperId_,
-          })),
-          tx,
-        );
-
-        // Dairy-tray recalculation rebuilds from current state, so a retry is idempotent (PD-19).
-        await this.dependencyOrchestrator.execute(
-          DEPENDENCY_MODULES.PURCHASE,
-          DEPENDENCY_TRIGGERS.ON_SAVE,
-          { paperId, tx },
-        );
-
-        // PD-35 (amended): the admin override is also on record in the paper audit log.
-        if (dto.reevaluateTrays && trayLogs.length > 0) {
-          await this.purchaseRepository.createTrayReevaluationAudit(
-            {
-              paperId,
-              userId: actor.id,
-              status: paper.status,
-              reason: dto.reason ?? 'Tray re-evaluation',
-              details: { changes: trayLogs as Prisma.InputJsonValue[] },
-            },
-            tx,
-          );
-        }
-        if (deleteIds.size > 0) {
-          const oldValues = [...deleteIds].map((id) => {
-            const e = existingById.get(id)!;
-            return {
-              entryId: id,
-              key: buildPurchaseKey(e),
-              purchasedQty: Number(e.purchased_qty),
-              purchaseAmount: Number(e.purchase_amount),
-            };
-          });
-          // H-3: durable record, same transaction as the delete.
-          await recordChange(tx, {
-            entity: 'purchase_entry',
-            paperId,
-            action: dto.purgeAll
-              ? 'PURCHASE_PURGE_ALL'
-              : 'PURCHASE_DELETE_ENTRIES',
-            userId: actor.id,
-            details: { reason: dto.reason ?? null, oldValues },
-          });
-          logs.push({
-            level: 'log',
-            payload: {
-              action: dto.purgeAll
-                ? 'PURCHASE_PURGE_ALL'
-                : 'PURCHASE_DELETE_ENTRIES',
-              paperId,
-              userId: actor.id,
-              reason: dto.reason ?? null,
-              oldValues,
-            },
-          });
-        }
-        if (trayLogs.length > 0) {
-          logs.push({
-            level: 'log',
-            payload: {
-              action: 'PURCHASE_TRAY_REEVALUATION',
-              paperId,
-              userId: actor.id,
-              reason: dto.reason ?? null,
-              newValues: trayLogs,
-            },
-          });
-        }
-
-        return {
-          logs,
-          response: {
-            success: true,
-            changed: true,
-            purchasePaperUpdatedAt: token.toISOString(),
-            deletedEntryIds: [...deleteIds],
-            ignoredEntries: ignored,
-            shortfallWarnings,
-          },
-        };
+        context.token = token;
+        return token;
       },
-    );
-
-    for (const l of outcome.logs)
-      this.logger[l.level](JSON.stringify(l.payload));
-    return outcome.response;
+      buildResponse: (context, result) => ({
+        success: true,
+        changed: result.changed,
+        token: result.token,
+        purchasePaperUpdatedAt: result.token,
+        deletedEntryIds: result.changed ? [...context.deleteIds] : [],
+        ignoredEntries: context.ignored,
+        shortfallWarnings: context.shortfallWarnings,
+      }),
+      afterCommit: (context) => {
+        for (const l of context.logs)
+          this.logger[l.level](JSON.stringify(l.payload));
+      },
+    });
   }
 }

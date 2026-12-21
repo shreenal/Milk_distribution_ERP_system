@@ -29,6 +29,29 @@ export class OptimisticConcurrencyService {
       ? current === null
       : current !== null && current.getTime() === expected.getTime();
   }
+
+  /** Matches the token or throws 409. The caller decides when to compare. */
+  assertTokenMatches(
+    current: ConcurrencyToken,
+    expected: string | null,
+    options: {
+      invalidMessage?: string;
+      mismatch: () => Error;
+      allowExplicitNull?: boolean;
+    },
+  ): Date | null {
+    if (expected === null && options.allowExplicitNull === false) {
+      throw options.mismatch();
+    }
+    const parsed = this.parseExpectedUpdatedAt(
+      expected,
+      options.invalidMessage,
+    );
+    if (!this.tokenMatches(current, parsed)) {
+      throw options.mismatch();
+    }
+    return parsed;
+  }
 }
 
 export const optimisticConcurrency = new OptimisticConcurrencyService();

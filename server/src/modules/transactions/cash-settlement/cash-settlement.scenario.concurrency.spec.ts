@@ -53,7 +53,13 @@ describe('Cash Settlement – response, token, concurrency', () => {
       );
       expect(res.status).toBe(200);
       expect(Object.keys(res.body).sort()).toEqual(
-        ['success', 'changed', 'cashSettlementUpdatedAt', ...VIEW_KEYS].sort(),
+        [
+          'success',
+          'changed',
+          'token',
+          'cashSettlementUpdatedAt',
+          ...VIEW_KEYS,
+        ].sort(),
       );
       expect(res.body).not.toHaveProperty('paper');
       expect(res.body).not.toHaveProperty('workflow');

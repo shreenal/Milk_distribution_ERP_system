@@ -1,0 +1,57 @@
+/**
+ * Zero semantics of each save. Metadata only; it changes no behavior.
+ * - STORED_VALUE: a zero is stored as a value.
+ * - DELETES_ROW: a zero removes the row (zero rows are never stored).
+ * - DERIVED: the stored rows come from other data (not from a zero cell).
+ */
+export type ZeroFamily = 'STORED_VALUE' | 'DELETES_ROW' | 'DERIVED';
+
+export const ZERO_FAMILY = {
+  ORDERS_NIGHT_SAVE: 'STORED_VALUE',
+  ORDERS_MORNING_SAVE: 'STORED_VALUE',
+  ORDERS_ADD_REMOVE_PRODUCT: 'DERIVED',
+  ORDERS_REPRICE: 'DERIVED',
+  COLLECTIONS_SAVE: 'STORED_VALUE',
+  CLIENT_TRAYS_SAVE: 'STORED_VALUE',
+  DAIRY_TRAYS_SAVE: 'STORED_VALUE',
+  CASH_SETTLEMENT_SAVE: 'STORED_VALUE',
+  VEHICLE_ALLOCATION_SAVE: 'DELETES_ROW',
+  VEHICLE_ALLOCATION_RECONCILE: 'DELETES_ROW',
+  PURCHASE_SAVE: 'STORED_VALUE',
+  PURCHASE_SIGN_OFF_ZERO_ALLOCATION: 'STORED_VALUE',
+  DISTRIBUTOR_TRANSFER_GENERATE: 'DERIVED',
+} as const satisfies Record<string, ZeroFamily>;
+
+/** Rule ID that states the zero behavior of each save. */
+export const ZERO_FAMILY_RULE: Record<keyof typeof ZERO_FAMILY, string> = {
+  ORDERS_NIGHT_SAVE: 'OD-5.1 / OD-6.10',
+  ORDERS_MORNING_SAVE: 'OD-5.1',
+  ORDERS_ADD_REMOVE_PRODUCT: 'OD-11.3',
+  ORDERS_REPRICE: 'OD-17.1',
+  COLLECTIONS_SAVE: 'CD-2.1',
+  CLIENT_TRAYS_SAVE: 'CT-4.6',
+  DAIRY_TRAYS_SAVE: 'DT-4.6',
+  CASH_SETTLEMENT_SAVE: 'CS-7.2',
+  VEHICLE_ALLOCATION_SAVE: 'VA-5.1 / VA-5.6',
+  VEHICLE_ALLOCATION_RECONCILE: 'VA-5.6',
+  PURCHASE_SAVE: 'PD-39',
+  PURCHASE_SIGN_OFF_ZERO_ALLOCATION: 'PD-38',
+  DISTRIBUTOR_TRANSFER_GENERATE: 'DTF-1',
+};
+
+/** Behavior test title fragment (the text right after `it('`) for each save. */
+export const ZERO_FAMILY_EVIDENCE: Record<keyof typeof ZERO_FAMILY, string> = {
+  ORDERS_NIGHT_SAVE: 'S-44',
+  ORDERS_MORNING_SAVE: 'S-86',
+  ORDERS_ADD_REMOVE_PRODUCT: 'S-105',
+  ORDERS_REPRICE: 'lines delivered 0',
+  COLLECTIONS_SAVE: 'S-69',
+  CLIENT_TRAYS_SAVE: 'T-36',
+  DAIRY_TRAYS_SAVE: 'DY-47',
+  CASH_SETTLEMENT_SAVE: 'S-75',
+  VEHICLE_ALLOCATION_SAVE: 'V-74',
+  VEHICLE_ALLOCATION_RECONCILE: 'V-95',
+  PURCHASE_SAVE: 'PU-83',
+  PURCHASE_SIGN_OFF_ZERO_ALLOCATION: 'PU-130',
+  DISTRIBUTOR_TRANSFER_GENERATE: 'DTF-1',
+};

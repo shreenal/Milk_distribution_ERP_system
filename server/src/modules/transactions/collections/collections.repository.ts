@@ -2,7 +2,8 @@ import { Injectable } from '@nestjs/common';
 
 import { PrismaService } from '../../../prisma/prisma.service.js';
 
-import { Prisma, SupplyCategory } from '../../../generated/prisma/client.js';
+import { SupplyCategory } from '../../../generated/prisma/client.js';
+import { bulkUpsert } from '../../../common/prisma/bulk-upsert.js';
 import { PrismaOrTransaction } from '../../../types/transaction.types.js';
 import { touchIfTokenMatches } from '../../../common/prisma/touch-if-unchanged.util.js';
 
@@ -137,31 +138,28 @@ export class CollectionsRepository {
   ) {
     if (rows.length === 0) return;
 
-    const identifier = (c: AmountColumn) => Prisma.raw(`"${c}"`);
-    const columnList = Prisma.join(columns.map(identifier));
-
-    const values = Prisma.join(
-      rows.map(
-        (r) =>
-          Prisma.sql`(${sheetId}, ${r.clientId}, ${category}::"SupplyCategory", ${Prisma.join(
-            columns.map((c) => r.values[c] ?? 0),
-          )}, (now() AT TIME ZONE 'UTC'), (now() AT TIME ZONE 'UTC'))`,
-      ),
+    await bulkUpsert(
+      db,
+      {
+        table: 'client_collection',
+        columns: [
+          { name: 'order_sheet_id' },
+          { name: 'client_id' },
+          { name: 'category', cast: 'SupplyCategory' },
+          ...columns.map((c) => ({ name: c })),
+          { name: 'created_at', now: true },
+          { name: 'updated_at', now: true },
+        ],
+        conflictColumns: ['order_sheet_id', 'client_id', 'category'],
+        updateColumns: [...columns, 'updated_at'],
+      },
+      rows.map((r) => [
+        sheetId,
+        r.clientId,
+        category,
+        ...columns.map((c) => r.values[c] ?? 0),
+      ]),
     );
-
-    const updates = Prisma.join(
-      columns.map(
-        (c) => Prisma.sql`${identifier(c)} = EXCLUDED.${identifier(c)}`,
-      ),
-    );
-
-    await db.$executeRaw(Prisma.sql`
-      INSERT INTO client_collection
-        (order_sheet_id, client_id, category, ${columnList}, created_at, updated_at)
-      VALUES ${values}
-      ON CONFLICT (order_sheet_id, client_id, category)
-      DO UPDATE SET ${updates}, updated_at = EXCLUDED.updated_at
-    `);
   }
 
   async getClientsForCollectionDisplay(

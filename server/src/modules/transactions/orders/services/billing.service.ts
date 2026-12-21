@@ -1,9 +1,5 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
-import {
-  OrderPaperStatus,
-  PricingUnit,
-  Prisma,
-} from '../../../../generated/prisma/client.js';
+import { PricingUnit, Prisma } from '../../../../generated/prisma/client.js';
 
 import { OrdersRepository } from '../orders.repository.js';
 import { ExplicitMorningEntry } from '../dto/save-morning-entries.dto.js';

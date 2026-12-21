@@ -16,6 +16,7 @@ import { touchIfTokenMatches } from '../../../common/prisma/touch-if-unchanged.u
 import { DeliveredRow, UpsertRow } from '../../../types/order.types.js';
 import { istDayBoundsUtc } from '../paper/paper-date.util.js';
 import { isUniqueViolation } from '../../../common/transactions/db-errors.js';
+import { SQL_NOW_UTC } from '../../../common/prisma/sql-now.js';
 
 const SQL_CHUNK = 1000; // 20 params/row => 20k params, far below the 65,535 wire limit
 
@@ -619,7 +620,7 @@ export class OrdersRepository {
   }
 
   private valuesTuple(r: UpsertRow) {
-    return Prisma.sql`(${r.order_sheet_id}, ${r.client_id}, ${r.product_id}, ${r.product_link_id}, ${r.ordered_qty}, ${r.night_selling_rate}, ${r.night_bill_amount}, ${r.tray_type_id}, ${r.units_per_order_unit}, ${r.pricing_quantity}, ${r.pricing_unit}::"PricingUnit", ${r.delivered_qty}, ${r.final_selling_rate}, ${r.final_gst_percentage}, ${r.final_gst_amount}, ${r.final_taxable_amount}, ${r.final_bill_amount}, ${r.owner_distributor_id}, ${r.resolved_via_fallback}, ${r.supplier_distributor_id}, ${r.product_label}, ${r.order_unit_name}, (now() AT TIME ZONE 'UTC'), (now() AT TIME ZONE 'UTC'))`;
+    return Prisma.sql`(${r.order_sheet_id}, ${r.client_id}, ${r.product_id}, ${r.product_link_id}, ${r.ordered_qty}, ${r.night_selling_rate}, ${r.night_bill_amount}, ${r.tray_type_id}, ${r.units_per_order_unit}, ${r.pricing_quantity}, ${r.pricing_unit}::"PricingUnit", ${r.delivered_qty}, ${r.final_selling_rate}, ${r.final_gst_percentage}, ${r.final_gst_amount}, ${r.final_taxable_amount}, ${r.final_bill_amount}, ${r.owner_distributor_id}, ${r.resolved_via_fallback}, ${r.supplier_distributor_id}, ${r.product_label}, ${r.order_unit_name}, ${SQL_NOW_UTC}, ${SQL_NOW_UTC})`;
   }
 
   private async upsertChunk(rows: UpsertRow[], db: PrismaOrTransaction) {

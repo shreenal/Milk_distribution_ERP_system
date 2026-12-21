@@ -30,9 +30,9 @@ import { PrismaService } from '../../../prisma/prisma.service.js';
 import { runTransactionSave } from '../../../common/transactions/transaction-save-pipeline.js';
 import { staleDataConflict } from '../../../common/transactions/errors/stale-data.error.js';
 import { optimisticConcurrency } from '../../../common/transactions/optimistic-concurrency.service.js';
+import { AUDIT_ACTIONS } from '../../../common/audit/audit-actions.constants.js';
 import { runReadSnapshot } from '../../../common/transactions/read-snapshot.js';
 import { diffByKey } from '../../../common/transactions/change-planning/diff-by-key.js';
-import { recordChange } from '../../../common/audit/change-audit.js';
 
 const ADMIN_ROLE = 'ADMIN';
 
@@ -195,9 +195,6 @@ export class CollectionsService {
 
     const includeAdminColumns = p.role === ADMIN_ROLE;
 
-    // Set by `plan`, read by `advanceToken` (CD-7.2).
-    let routeCashChanged = false;
-
     const { token, totals, changed } = await runTransactionSave(this.prisma, {
       loadContext: async (tx) => {
         const sheet = await this.collectionsRepository.getOrderSheetById(
@@ -221,22 +218,18 @@ export class CollectionsService {
           throw new BadRequestException(p.notAllowedMessage(status));
         }
 
-        // CD-9.3: compared first, so a stale token is 409 even for a no-op.
-        const expected = optimisticConcurrency.parseExpectedUpdatedAt(
+        // CD-9.3 / G-1: compared first, so a stale token is 409 even for a
+        // no-op. A malformed value is 400 (CD-9.1).
+        const expected = optimisticConcurrency.assertTokenMatches(
+          sheet.collections_updated_at,
           p.expectedUpdatedAt,
-        ); // 400 on a malformed value (CD-9.1)
-        if (
-          !optimisticConcurrency.tokenMatches(
-            sheet.collections_updated_at,
-            expected,
-          )
-        ) {
-          throw staleDataConflict(STALE_DATA_MESSAGE);
-        }
+          { mismatch: () => staleDataConflict(STALE_DATA_MESSAGE) },
+        );
 
-        return { sheet, expected };
+        return { sheet, expected, routeCashChanged: false };
       },
-      plan: async ({ sheet }, tx) => {
+      plan: async (context, tx) => {
+        const { sheet } = context;
         const existing =
           await this.collectionsRepository.getCollectionsForClients(
             p.sheetId,
@@ -292,13 +285,16 @@ export class CollectionsService {
 
         // CD-7.2: did a cash amount (a Cash Settlement input) change?
         const storedByClient = new Map(existing.map((e) => [e.client_id, e]));
-        routeCashChanged =
+        const routeCashChanged =
           p.columns.includes('cash_collection') &&
           changedRows.some(
             (r) =>
               Number(storedByClient.get(r.clientId)?.cash_collection ?? 0) !==
               (r.values.cash_collection ?? 0),
           );
+        // Returned as a value, not an outer variable: a serialization retry
+        // re-runs the whole callback (G-2).
+        context.routeCashChanged = routeCashChanged;
 
         return {
           changed: changedRows.length > 0,
@@ -310,33 +306,33 @@ export class CollectionsService {
               changedRows,
               tx,
             );
-            // H-3: who changed which amounts, with the values before.
-            await recordChange(tx, {
-              entity: 'order_sheet',
-              entityId: p.sheetId,
-              paperId: sheet.order_paper_id,
-              action: 'COLLECTIONS_SAVED',
-              userId: p.actorId,
-              details: {
-                category: p.category,
-                columns: p.columns,
-                rows: changedRows,
-                before: changedRows.map((r) => {
-                  const e = storedByClient.get(r.clientId);
-                  return {
-                    clientId: r.clientId,
-                    values: Object.fromEntries(
-                      p.columns.map((c) => [c, Number(e?.[c] ?? 0)]),
-                    ),
-                  };
-                }),
-              },
-            });
+          },
+          // H-3: who changed which amounts, with the values before.
+          audit: {
+            entity: 'order_sheet',
+            entityId: p.sheetId,
+            paperId: sheet.order_paper_id,
+            action: AUDIT_ACTIONS.COLLECTIONS_SAVED,
+            userId: p.actorId,
+            details: {
+              category: p.category,
+              columns: p.columns,
+              rows: changedRows,
+              before: changedRows.map((r) => {
+                const e = storedByClient.get(r.clientId);
+                return {
+                  clientId: r.clientId,
+                  values: Object.fromEntries(
+                    p.columns.map((c) => [c, Number(e?.[c] ?? 0)]),
+                  ),
+                };
+              }),
+            },
           },
         };
       },
       currentToken: ({ sheet }) => sheet.collections_updated_at,
-      advanceToken: async ({ sheet, expected }, tx) => {
+      advanceToken: async ({ sheet, expected, routeCashChanged }, tx) => {
         const touched =
           await this.collectionsRepository.touchCollectionsIfTokenMatches(
             p.sheetId,
@@ -393,6 +389,7 @@ export class CollectionsService {
     return {
       success: true,
       changed,
+      token: token?.toISOString() ?? null,
       message: p.successMessage,
       collectionsUpdatedAt: token?.toISOString() ?? null,
       totals,

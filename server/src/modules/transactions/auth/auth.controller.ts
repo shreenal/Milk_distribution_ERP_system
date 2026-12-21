@@ -12,19 +12,15 @@ import {
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
-
+import {
+  THROTTLE,
+  throttleOptions,
+} from '../../../common/http/throttle.constants.js';
 import { AuthService } from './auth.service.js';
 import { AuthCookieService } from './auth-cookie.service.js';
 import { LoginDto } from './dto/login.dto.js';
 import { JwtAuthGuard } from './auth.guard.js';
-
-type AuthRequest = Request & {
-  user: {
-    id: number;
-    username: string;
-    role: string;
-  };
-};
+import type { AuthRequest } from '../../../common/auth/auth-request.js';
 
 @Controller('auth')
 export class AuthController {
@@ -37,7 +33,7 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   // Per IP. Kept above a handful so several staff behind one office NAT can
   // sign in together; bcrypt cost still bounds brute-force speed.
-  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.AUTH_LOGIN))
   async login(
     @Body() dto: LoginDto,
     @Req() req: Request,
@@ -63,7 +59,7 @@ export class AuthController {
   // M-3: a refresh needs a valid 64-byte random token, so brute force is not
   // the risk here. Staff behind one NAT whose access tokens expire together
   // must not lock each other out.
-  @Throttle({ default: { limit: 60, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.AUTH_REFRESH))
   async refresh(
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
@@ -88,6 +84,7 @@ export class AuthController {
 
   @Post('logout')
   @HttpCode(HttpStatus.NO_CONTENT)
+  @Throttle(throttleOptions(THROTTLE.SAVE))
   async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     this.cookies.assertTrustedOrigin(req);
 
@@ -101,6 +98,7 @@ export class AuthController {
   }
 
   @Post('logout-all')
+  @Throttle(throttleOptions(THROTTLE.SAVE))
   @UseGuards(JwtAuthGuard)
   @HttpCode(HttpStatus.NO_CONTENT)
   async logoutAll(

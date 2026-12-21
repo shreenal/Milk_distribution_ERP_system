@@ -12,7 +12,11 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import type { Request } from 'express';
+import {
+  THROTTLE,
+  throttleOptions,
+} from '../../../common/http/throttle.constants.js';
+
 import { PaperService } from './paper.service.js';
 import { JwtAuthGuard } from '../auth/auth.guard.js';
 import { Roles } from '../auth/roles.decorator.js';
@@ -30,13 +34,10 @@ import { PropagationProblemsQueryDto } from './dto/propagation-problems-query.dt
 import { PaperStuckQueryDto } from './dto/paper-stuck-query.dto.js';
 import { ExpectedStatusDto } from './dto/expected-status.dto.js';
 import { ParseIdPipe } from '../../../common/pipes/parse-id.pipe.js';
-import { RawParam } from '../../../common/decorators/raw-request-param.decorator.js';
-
-type AuthRequest = Request & {
-  user: { id: number; username: string; role: string };
-};
 
 // PA-12: every Paper POST and PUT answers 200.
+import type { AuthRequest } from '../../../common/auth/auth-request.js';
+
 @Controller('papers')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class PaperController {
@@ -47,7 +48,7 @@ export class PaperController {
   @Post()
   @HttpCode(200)
   @Roles('EMPLOYEE')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.PAPER_ACTION))
   async generatePaper(
     @Body()
     dto: GeneratePaperDto,
@@ -77,7 +78,7 @@ export class PaperController {
   // PA-10.13
   @Get('propagation/problems/export')
   @Roles('ADMIN')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.PAPER_ACTION))
   @Header('Content-Type', 'text/csv; charset=utf-8')
   @Header(
     'Content-Disposition',
@@ -111,7 +112,7 @@ export class PaperController {
   // PA-20.9
   @Get('audit/export')
   @Roles('ADMIN')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.PAPER_ACTION))
   @Header('Content-Type', 'text/csv; charset=utf-8')
   @Header('Content-Disposition', 'attachment; filename="paper-audit.csv"')
   async exportGlobalAuditLog(@Query() query: GlobalAuditQueryDto) {
@@ -135,7 +136,7 @@ export class PaperController {
   @Get(':paperId')
   @Roles('EMPLOYEE')
   async getPaperById(
-    @RawParam('paperId', ParseIdPipe)
+    @Param('paperId', ParseIdPipe)
     paperId: number,
     @Req() req: AuthRequest,
   ) {
@@ -145,7 +146,7 @@ export class PaperController {
   @Get(':paperId/propagation')
   @Roles('EMPLOYEE')
   async getPropagationStatus(
-    @RawParam('paperId', ParseIdPipe)
+    @Param('paperId', ParseIdPipe)
     paperId: number,
     @Req() req: AuthRequest,
   ) {
@@ -155,9 +156,9 @@ export class PaperController {
   // PA-19: "would the next action pass?" Nothing is changed.
   @Get(':paperId/readiness')
   @Roles('EMPLOYEE')
-  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.PAPER_FINALIZE))
   async getReadiness(
-    @RawParam('paperId', ParseIdPipe)
+    @Param('paperId', ParseIdPipe)
     paperId: number,
   ) {
     return this.paperService.getReadinessService(paperId);
@@ -167,7 +168,7 @@ export class PaperController {
   @Get(':paperId/progress')
   @Roles('EMPLOYEE')
   async getProgress(
-    @RawParam('paperId', ParseIdPipe)
+    @Param('paperId', ParseIdPipe)
     paperId: number,
   ) {
     return this.paperService.getProgressService(paperId);
@@ -177,7 +178,7 @@ export class PaperController {
   @Get(':paperId/audit')
   @Roles('ADMIN')
   async getAuditLog(
-    @RawParam('paperId', ParseIdPipe)
+    @Param('paperId', ParseIdPipe)
     paperId: number,
     @Query() query: PaperAuditQueryDto,
   ) {
@@ -187,11 +188,11 @@ export class PaperController {
   // PA-20.9
   @Get(':paperId/audit/export')
   @Roles('ADMIN')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.PAPER_ACTION))
   @Header('Content-Type', 'text/csv; charset=utf-8')
   @Header('Content-Disposition', 'attachment; filename="paper-audit.csv"')
   async exportAuditLog(
-    @RawParam('paperId', ParseIdPipe) paperId: number,
+    @Param('paperId', ParseIdPipe) paperId: number,
     @Query() query: PaperAuditQueryDto,
   ) {
     return this.paperService.exportAuditCsvService(paperId, query);
@@ -200,9 +201,9 @@ export class PaperController {
   @Post(':paperId/propagation/retry')
   @HttpCode(200)
   @Roles('ADMIN')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.PAPER_ACTION))
   async retryPropagation(
-    @RawParam('paperId', ParseIdPipe)
+    @Param('paperId', ParseIdPipe)
     paperId: number,
     @Req() req: AuthRequest,
   ) {
@@ -213,9 +214,9 @@ export class PaperController {
   @Post(':paperId/propagation/dismiss')
   @HttpCode(200)
   @Roles('ADMIN')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.PAPER_ACTION))
   async dismissPropagation(
-    @RawParam('paperId', ParseIdPipe)
+    @Param('paperId', ParseIdPipe)
     paperId: number,
     @Body()
     dto: PaperReasonDto,
@@ -232,9 +233,9 @@ export class PaperController {
   @Post('propagation/:outboxId/retry')
   @HttpCode(200)
   @Roles('ADMIN')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.PAPER_ACTION))
   async retryPropagationRow(
-    @RawParam('outboxId', ParseIdPipe) outboxId: number,
+    @Param('outboxId', ParseIdPipe) outboxId: number,
     @Req() req: AuthRequest,
   ) {
     return this.paperService.retryPropagationRowService(outboxId, req.user);
@@ -243,9 +244,9 @@ export class PaperController {
   @Post('propagation/:outboxId/dismiss')
   @HttpCode(200)
   @Roles('ADMIN')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.PAPER_ACTION))
   async dismissPropagationRow(
-    @RawParam('outboxId', ParseIdPipe) outboxId: number,
+    @Param('outboxId', ParseIdPipe) outboxId: number,
     @Body() dto: PaperReasonDto,
     @Req() req: AuthRequest,
   ) {
@@ -260,9 +261,9 @@ export class PaperController {
   @Put(':paperId/sheets/no-operation')
   @HttpCode(200)
   @Roles('EMPLOYEE')
-  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.PAPER_STRUCTURE))
   async setSheetsNoOperation(
-    @RawParam('paperId', ParseIdPipe)
+    @Param('paperId', ParseIdPipe)
     paperId: number,
     @Body()
     dto: SetSheetsNoOperationDto,
@@ -279,9 +280,9 @@ export class PaperController {
   @Post(':paperId/sheets/sync')
   @HttpCode(200)
   @Roles('EMPLOYEE')
-  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.PAPER_STRUCTURE))
   async syncSheets(
-    @RawParam('paperId', ParseIdPipe) paperId: number,
+    @Param('paperId', ParseIdPipe) paperId: number,
     @Req() req: AuthRequest,
   ) {
     return this.paperService.syncSheetsService(paperId, req.user);
@@ -290,9 +291,9 @@ export class PaperController {
   @Post(':paperId/submit-night')
   @HttpCode(200)
   @Roles('EMPLOYEE')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.PAPER_ACTION))
   async submitNightEntry(
-    @RawParam('paperId', ParseIdPipe)
+    @Param('paperId', ParseIdPipe)
     paperId: number,
     @Req() req: AuthRequest,
   ) {
@@ -302,9 +303,9 @@ export class PaperController {
   @Post(':paperId/submit-morning')
   @HttpCode(200)
   @Roles('EMPLOYEE')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.PAPER_ACTION))
   async submitMorningEntry(
-    @RawParam('paperId', ParseIdPipe)
+    @Param('paperId', ParseIdPipe)
     paperId: number,
     @Req() req: AuthRequest,
   ) {
@@ -314,9 +315,9 @@ export class PaperController {
   @Post(':paperId/finalize')
   @HttpCode(200)
   @Roles('ADMIN')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.PAPER_ACTION))
   async finalizePaper(
-    @RawParam('paperId', ParseIdPipe)
+    @Param('paperId', ParseIdPipe)
     paperId: number,
     @Body() dto: ExpectedStatusDto,
     @Req() req: AuthRequest,
@@ -331,9 +332,9 @@ export class PaperController {
   @Post(':paperId/reopen')
   @HttpCode(200)
   @Roles('ADMIN')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.PAPER_ACTION))
   async reopenPaper(
-    @RawParam('paperId', ParseIdPipe)
+    @Param('paperId', ParseIdPipe)
     paperId: number,
 
     @Body()
@@ -352,9 +353,9 @@ export class PaperController {
   @Post(':paperId/revert-morning')
   @HttpCode(200)
   @Roles('ADMIN')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.PAPER_ACTION))
   async revertMorning(
-    @RawParam('paperId', ParseIdPipe)
+    @Param('paperId', ParseIdPipe)
     paperId: number,
     @Body()
     dto: PaperReasonDto,
@@ -371,9 +372,9 @@ export class PaperController {
   @Post(':paperId/void')
   @HttpCode(200)
   @Roles('ADMIN')
-  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @Throttle(throttleOptions(THROTTLE.PAPER_ACTION))
   async voidPaper(
-    @RawParam('paperId', ParseIdPipe) paperId: number,
+    @Param('paperId', ParseIdPipe) paperId: number,
     @Body() dto: PaperReasonDto,
     @Req() req: AuthRequest,
   ) {

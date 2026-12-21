@@ -1,74 +1,49 @@
-import { Transform, Type } from 'class-transformer';
-
 import {
   ArrayMaxSize,
   ArrayUnique,
   IsArray,
   IsInt,
   IsOptional,
-  Max,
   Min,
-  ValidateNested,
 } from 'class-validator';
 import { ExpectedUpdatedAt } from '../../../../common/dto/expected-updated-at.decorator.js';
 import { CASH_SETTLEMENT_LIMITS } from '../cash-settlement.constants.js';
 import { DecimalNumber } from '../../../../common/dto/decimal-number.decorator.js';
+import {
+  BlankToZero,
+  EntityId,
+  NoteCount,
+  SaveArray,
+} from '../../../../common/dto/save-field.decorators.js';
 
 const MAX_NOTES = CASH_SETTLEMENT_LIMITS.MAX_NOTE_COUNT;
 
-// B8: a blank or null editable numeric cell is 0.
-const blankOrNullToZero = ({ value }: { value: unknown }) =>
-  value === '' || value === null ? 0 : value;
-
 export class DirectCollectionDto {
-  @IsInt()
-  @Min(1)
-  @Max(2147483647)
+  @EntityId()
   employeeId!: number;
 
-  @Transform(blankOrNullToZero)
-  @IsInt()
-  @Min(0)
-  @Max(MAX_NOTES)
+  @NoteCount(MAX_NOTES)
   note2000!: number;
 
-  @Transform(blankOrNullToZero)
-  @IsInt()
-  @Min(0)
-  @Max(MAX_NOTES)
+  @NoteCount(MAX_NOTES)
   note500!: number;
 
-  @Transform(blankOrNullToZero)
-  @IsInt()
-  @Min(0)
-  @Max(MAX_NOTES)
+  @NoteCount(MAX_NOTES)
   note200!: number;
 
-  @Transform(blankOrNullToZero)
-  @IsInt()
-  @Min(0)
-  @Max(MAX_NOTES)
+  @NoteCount(MAX_NOTES)
   note100!: number;
 
-  @Transform(blankOrNullToZero)
-  @IsInt()
-  @Min(0)
-  @Max(MAX_NOTES)
+  @NoteCount(MAX_NOTES)
   note50!: number;
 
-  @Transform(blankOrNullToZero)
-  @IsInt()
-  @Min(0)
-  @Max(MAX_NOTES)
+  @NoteCount(MAX_NOTES)
   note20!: number;
 
-  @Transform(blankOrNullToZero)
-  @IsInt()
-  @Min(0)
-  @Max(MAX_NOTES)
+  @NoteCount(MAX_NOTES)
   note10!: number;
 
-  @Transform(blankOrNullToZero)
+  @BlankToZero()
   @DecimalNumber({
     min: 0,
     max: CASH_SETTLEMENT_LIMITS.MAX_COIN_AMOUNT,
@@ -78,12 +53,9 @@ export class DirectCollectionDto {
 }
 
 export class SaveDirectCollectionsDto {
-  @IsArray()
-  @ArrayMaxSize(CASH_SETTLEMENT_LIMITS.MAX_ENTRIES)
-  @ValidateNested({
-    each: true,
+  @SaveArray(() => DirectCollectionDto, {
+    max: CASH_SETTLEMENT_LIMITS.MAX_ENTRIES,
   })
-  @Type(() => DirectCollectionDto)
   directCollections!: DirectCollectionDto[];
 
   // CS-8.3: nothing is deleted by omission; deletion is explicit, by employee id.

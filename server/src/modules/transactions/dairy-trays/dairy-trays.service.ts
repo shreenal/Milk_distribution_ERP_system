@@ -5,7 +5,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma } from '../../../generated/prisma/client.js';
+
 import { DairyTraysValidationService } from './services/dairy-trays-validation.service.js';
 import { DairyTraysLedgerService } from './services/dairy-trays-ledger.service.js';
 import { DairyTraysBuilder } from './dairy-trays.builder.js';
@@ -15,13 +15,15 @@ import { SaveDairyTrayEntriesDto } from './dto/save-dairy-tray-entries.dto.js';
 import { WorkflowBuilder } from '../workflow/workflow.builder.js';
 import { DairyTraysPropagationService } from './services/dairy-trays-propagation.service.js';
 import { PrismaService } from '../../../prisma/prisma.service.js';
-import { TRANSACTION_CONFIG } from '../../../common/transactions/transaction.constants.js';
+
 import { runSerializableTransaction } from '../../../common/transactions/transaction-runner.js';
-import { recordChange } from '../../../common/audit/change-audit.js';
+import { runTransactionSave } from '../../../common/transactions/transaction-save-pipeline.js';
+import { runReadSnapshot } from '../../../common/transactions/read-snapshot.js';
 import { optimisticConcurrency } from '../../../common/transactions/optimistic-concurrency.service.js';
+import { AUDIT_ACTIONS } from '../../../common/audit/audit-actions.constants.js';
 import { PropagationOutboxRepository } from '../propagation-queue/propagation-outbox.repository.js';
 import { PROPAGATION_OUTBOX_TYPES } from '../propagation-queue/propagation-queue.constants.js';
-import { parseStrictDate } from '../paper/paper-date.util.js';
+import { validateRecalculationRange } from '../../../common/dto/date-range.dto.js';
 import {
   DAIRY_TRAYS_ERROR_MESSAGES as MSG,
   DAIRY_TRAY_TRACKING_SUCCESS_MESSAGES,
@@ -29,8 +31,6 @@ import {
   STALE_DATA_MESSAGE,
 } from './dairy-trays.constants.js';
 import { buildDairyTrayKey } from './dairy-trays.util.js';
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 @Injectable()
 export class DairyTraysService {
@@ -53,59 +53,43 @@ export class DairyTraysService {
    * with no header the grid is still calculated live and the token is null.
    */
   async getDairyTrayGrid(paperId: number) {
-    return this.prisma.$transaction(
-      async (tx) => {
-        const paper = await this.dairyTraysRepository.findPaperById(
+    return runReadSnapshot(this.prisma, async (tx) => {
+      const paper = await this.dairyTraysRepository.findPaperById(paperId, tx);
+
+      if (!paper) {
+        throw new NotFoundException(MSG.PAPER_NOT_FOUND);
+      }
+
+      const dairyTrayPaper =
+        await this.dairyTraysRepository.findDairyTrayPaperByOrderPaperId(
           paperId,
           tx,
         );
 
-        if (!paper) {
-          throw new NotFoundException(MSG.PAPER_NOT_FOUND);
-        }
+      const ledger = await this.ledgerService.loadLedger(
+        paper,
+        dairyTrayPaper?.id ?? null,
+        tx,
+      );
 
-        const dairyTrayPaper =
-          await this.dairyTraysRepository.findDairyTrayPaperByOrderPaperId(
-            paperId,
-            tx,
-          );
+      const workflow = this.workflowBuilder.buildDairyTrayTrackingWorkflow(
+        paper.status,
+      );
 
-        const ledger = await this.ledgerService.loadLedger(
-          paper,
-          dairyTrayPaper?.id ?? null,
-          tx,
-        );
+      const grid = this.dairytraysBuilder.buildDairyTrayGrid({
+        vehicles: ledger.vehicles,
+        trayTypes: ledger.trayTypes,
+        ledgerLines: ledger.lines,
+      });
 
-        const workflow = this.workflowBuilder.buildDairyTrayTrackingWorkflow(
-          paper.status,
-        );
-
-        const grid = this.dairytraysBuilder.buildDairyTrayGrid({
-          vehicles: ledger.vehicles,
-          trayTypes: ledger.trayTypes,
-          ledgerLines: ledger.lines,
-        });
-
-        return {
-          paper,
-          workflow,
-          // DT-9.1: the header's own token. Send it back as expectedUpdatedAt.
-          dairyTraysUpdatedAt: dairyTrayPaper?.updated_at.toISOString() ?? null,
-          ...grid,
-        };
-      },
-      {
-        isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
-        timeout: TRANSACTION_CONFIG.TIMEOUT_MS,
-      },
-    );
-  }
-
-  private parseExpected(expected: string | null): Date | null {
-    return optimisticConcurrency.parseExpectedUpdatedAt(
-      expected,
-      MSG.INVALID_EXPECTED_UPDATED_AT,
-    );
+      return {
+        paper,
+        workflow,
+        // DT-9.1: the header's own token. Send it back as expectedUpdatedAt.
+        dairyTraysUpdatedAt: dairyTrayPaper?.updated_at.toISOString() ?? null,
+        ...grid,
+      };
+    });
   }
 
   /**
@@ -121,78 +105,57 @@ export class DairyTraysService {
   async saveDairyTrayEntries(
     paperId: number,
     dto: SaveDairyTrayEntriesDto,
-    options: { reconcileInactive?: boolean; actorId?: number | null } = {},
+    options: { reconcileInactive?: boolean; actorId: number },
   ) {
     // Request-shape checks run before the transaction starts (DT-4.7).
     this.dairytraysValidationService.validateNoDuplicateEntries(dto.entries);
-    const expected = this.parseExpected(dto.expectedUpdatedAt);
 
-    const outcome = await runSerializableTransaction(
-      this.prisma,
-      async (tx) => {
+    return runTransactionSave(this.prisma, {
+      loadContext: async (tx) => {
         const paper = await this.dairyTraysRepository.findPaperById(
           paperId,
           tx,
         );
-
         if (!paper) {
           throw new NotFoundException(MSG.PAPER_NOT_FOUND);
         }
-
         if (!this.workflowStateService.canEditDairyTrays(paper.status)) {
           throw new BadRequestException(MSG.EDIT_NOT_ALLOWED);
         }
-
-        // GET never creates the header (DT-3.3), and a save must not either.
         const dairyTrayPaper =
           await this.dairyTraysRepository.findDairyTrayPaperByOrderPaperId(
             paperId,
             tx,
           );
-
         if (!dairyTrayPaper) {
           throw new BadRequestException(MSG.DAIRY_TRAY_PAPER_NOT_FOUND);
         }
+        // G-1: one shared compare, in the position this module already used.
+        // The stored token is never null, so an explicit null is always 409.
+        const expected = optimisticConcurrency.assertTokenMatches(
+          dairyTrayPaper.updated_at,
+          dto.expectedUpdatedAt,
+          {
+            invalidMessage: MSG.INVALID_EXPECTED_UPDATED_AT,
+            mismatch: () => new ConflictException(STALE_DATA_MESSAGE),
+            allowExplicitNull: false,
+          },
+        )!;
 
-        // DT-9.2: the header always has a token, so an explicit null can
-        // never match: it is the normal stale conflict.
-        if (expected === null) {
-          throw new ConflictException(STALE_DATA_MESSAGE);
-        }
-
-        // DT-5.13: compare first, advance only if something changes. A stale
-        // token is a 409 even for a save that would change nothing.
-        if (
-          !optimisticConcurrency.tokenMatches(
-            dairyTrayPaper.updated_at,
-            expected,
-          )
-        ) {
-          throw new ConflictException(STALE_DATA_MESSAGE);
-        }
-
-        // Everything is validated against the server's own numbers.
         const ledger = await this.ledgerService.loadLedger(
           paper,
           dairyTrayPaper.id,
           tx,
         );
-
         this.dairytraysValidationService.validateReturnEntries(
           dto.entries,
           ledger,
           options.reconcileInactive === true,
         );
-
-        // DT-4.6: rows not in the request keep their stored return;
-        // submitted entries override.
         const returnedByKey = new Map(ledger.returnedByKey);
-
         for (const entry of dto.entries) {
           returnedByKey.set(buildDairyTrayKey(entry), entry.returned);
         }
-
-        // DT-6.5: never leave any stored return above its balance.
         await this.ledgerService.assertNoReturnConflicts(
           ledger.openingBalances,
           ledger.takenByKey,
@@ -200,87 +163,80 @@ export class DairyTraysService {
           paper.sale_date,
           tx,
         );
-
         const lines = this.ledgerService.buildLedger(
           ledger.openingBalances,
           ledger.takenByKey,
           returnedByKey,
         );
-
-        // DT-5.13: nothing would change in the stored ledger. No write, no
-        // token move, no forward check, no cascade.
+        return { paper, dairyTrayPaper, ledger, lines, expected };
+      },
+      plan: ({ paper, dairyTrayPaper, ledger, lines }, tx) => {
         if (!this.ledgerService.hasLedgerChanged(ledger.stored, lines)) {
-          return {
-            changed: false,
-            token: dairyTrayPaper.updated_at.toISOString(),
-          };
+          return { changed: false, write: async () => {} };
         }
-
+        return {
+          changed: true,
+          audit: {
+            entity: 'dairy_tray_paper',
+            entityId: dairyTrayPaper.id,
+            paperId: paper.id,
+            action: AUDIT_ACTIONS.DAIRY_TRAYS_SAVED,
+            userId: options.actorId,
+            details: {
+              entries: dto.entries.map((e) => ({
+                vehicleId: e.vehicleId,
+                trayTypeId: e.trayTypeId,
+                deliverySession: e.deliverySession,
+                returned: e.returned,
+              })),
+            },
+          },
+          write: async () => {
+            await this.dairyTraysRepository.replaceTrayTransactions(
+              dairyTrayPaper.id,
+              lines.map((line) =>
+                this.ledgerService.toTransactionInput(dairyTrayPaper.id, line),
+              ),
+              tx,
+            );
+            await this.dairyTraysPropagationService.assertNoForwardReturnConflicts(
+              paper.id,
+              tx,
+            );
+            if (
+              this.workflowStateService.queuesCascadeOnCorrection(paper.status)
+            ) {
+              await this.propagationOutboxRepository.enqueue(
+                PROPAGATION_OUTBOX_TYPES.DAIRY_TRAYS_FORWARD,
+                paper.id,
+                null,
+                tx,
+              );
+            }
+          },
+        };
+      },
+      currentToken: ({ dairyTrayPaper }) => dairyTrayPaper.updated_at,
+      advanceToken: async ({ dairyTrayPaper, expected }, tx) => {
         const touch =
           await this.dairyTraysRepository.touchDairyTrayPaperIfTokenMatches(
             dairyTrayPaper.id,
             expected,
             tx,
           );
-
         if (touch.count !== 1) {
           throw new ConflictException(STALE_DATA_MESSAGE);
         }
-
-        await this.dairyTraysRepository.replaceTrayTransactions(
-          dairyTrayPaper.id,
-          lines.map((line) =>
-            this.ledgerService.toTransactionInput(dairyTrayPaper.id, line),
-          ),
-          tx,
-        );
-        // D1: every real save writes an audit row.
-        await recordChange(tx, {
-          entity: 'dairy_tray_paper',
-          entityId: dairyTrayPaper.id,
-          paperId: paper.id,
-          action: 'DAIRY_TRAYS_SAVED',
-          userId: options.actorId ?? null,
-          details: {
-            entries: dto.entries.map((e) => ({
-              vehicleId: e.vehicleId,
-              trayTypeId: e.trayTypeId,
-              deliverySession: e.deliverySession,
-              returned: e.returned,
-            })),
-          },
-        });
-
-        // DT-10.2: on a reopened paper a changed closing balance must reach
-        // later papers. Refuse the save if a later paper could no longer
-        // cover its own returns, otherwise queue the forward cascade.
-        // Checked in every editable status, not only REOPENED: see the same
-        // note in ClientTraysService.saveTrayEntriesService.
-        await this.dairyTraysPropagationService.assertNoForwardReturnConflicts(
-          paper.id,
-          tx,
-        );
-
-        if (this.workflowStateService.queuesCascadeOnCorrection(paper.status)) {
-          await this.propagationOutboxRepository.enqueue(
-            PROPAGATION_OUTBOX_TYPES.DAIRY_TRAYS_FORWARD,
-            paper.id,
-            null,
-            tx,
-          );
-        }
-
-        // DT-9.4: the caller needs the new token to save again.
-        return { changed: true, token: touch.touchedAt.toISOString() };
+        return touch.touchedAt;
       },
-    );
-
-    return {
-      success: true,
-      changed: outcome.changed,
-      message: DAIRY_TRAY_TRACKING_SUCCESS_MESSAGES.TRAY_RETURNS_SAVED,
-      dairyTraysUpdatedAt: outcome.token,
-    };
+      buildResponse: (_context, result) => ({
+        success: true,
+        changed: result.changed,
+        token: result.token,
+        message: DAIRY_TRAY_TRACKING_SUCCESS_MESSAGES.TRAY_RETURNS_SAVED,
+        dairyTraysUpdatedAt: result.token,
+      }),
+    });
   }
 
   /**
@@ -289,24 +245,16 @@ export class DairyTraysService {
    * background and is followed through the paper propagation status endpoints.
    */
   async requestRangeRecalculationService(fromDate: string, toDate: string) {
-    const from = parseStrictDate(fromDate);
-    const to = parseStrictDate(toDate);
-
-    if (!from || !to) {
-      throw new BadRequestException(MSG.INVALID_DATE_RANGE);
-    }
-
-    if (from.getTime() > to.getTime()) {
-      throw new BadRequestException(MSG.DATE_RANGE_ORDER);
-    }
-
-    const days = Math.round((to.getTime() - from.getTime()) / DAY_MS) + 1;
-
-    if (days > MAX_RECALCULATION_RANGE_DAYS) {
-      throw new BadRequestException(
-        MSG.DATE_RANGE_TOO_LONG(MAX_RECALCULATION_RANGE_DAYS),
-      );
-    }
+    const { from, to } = validateRecalculationRange(
+      fromDate,
+      toDate,
+      MAX_RECALCULATION_RANGE_DAYS,
+      {
+        invalidRange: MSG.INVALID_DATE_RANGE,
+        dateOrder: MSG.DATE_RANGE_ORDER,
+        tooLong: MSG.DATE_RANGE_TOO_LONG,
+      },
+    );
 
     const papers = await this.dairyTraysRepository.findPapersBySaleDateRange(
       from,
@@ -338,6 +286,14 @@ export class DairyTraysService {
       `Dairy trays recalculation queued for ${operations.length} paper(s), ${fromDate} to ${toDate}`,
     );
 
-    return { papersQueued: operations.length, fromDate, toDate, operations };
+    return {
+      success: true,
+      changed: operations.length > 0,
+      token: null,
+      papersQueued: operations.length,
+      fromDate,
+      toDate,
+      operations,
+    };
   }
 }

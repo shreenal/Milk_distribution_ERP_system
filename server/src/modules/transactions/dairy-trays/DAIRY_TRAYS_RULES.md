@@ -47,7 +47,7 @@ Not repeated here: global rules in `/AGENTS.md` (G-1 token, G-2 atomic saves and
 ## Known limits and open items (do not "fix" without the owner)
 
 - DT-14.1 Every real save, reconcile included, writes one `change_audit_log` row `DAIRY_TRAYS_SAVED` with the acting user and the submitted entries (D1 / G-7); the old "no audit" text is replaced. Not audited: the range recalculation (it logs a count only) and a cascade. Neither admin action asks for a reason. Test DY-103 proves no `paper_audit_log` row and no reason is needed.
-- DT-14.4 Unused legacy code stays until a full codebase audit: `getTrayTypes`, `getVehicles`, `getPreviousPaper`, `getPreviousTrayBalances`, `buildTakenMapFromPurchaseEntries`.
+- DT-14.4 Removed in the dead-code cleanup: `getTrayTypes`, `getVehicles`, `getPreviousPaper`, `getPreviousTrayBalances` and `buildTakenMapFromPurchaseEntries` are gone.
 - DT-10.10 / 10.11 OPEN: the opening read walks the whole dairy history, every return save and Purchase write walks every later paper inside the 10 s transaction, a range of N papers queues N jobs that each cascade forward. Set-based since H-2 (`DISTINCT ON`, one later-papers query). Measure on the largest real history before go-live; the serialization-monitoring note of CT-10.10 applies [UNVERIFIED: CT-10.10 not read].
 - Accepted: lost-response retry with the old token = 409, timeout = 409, any employee may edit any paper (G-1, G-2, G-8; DT-1.4, DT-9.7).
 - Pending tests: DY-161 to DY-164 (forward check on NIGHT_SUBMITTED saves and Purchase writes) are not written; DY-83, DY-87, DY-94, DY-95, DY-97 cannot be asserted in the harness.

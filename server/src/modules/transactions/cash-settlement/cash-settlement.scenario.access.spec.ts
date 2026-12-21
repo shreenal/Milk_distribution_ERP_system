@@ -152,13 +152,13 @@ describe('Cash Settlement – throttle', () => {
     await ctx.cs.cleanup();
   });
 
-  it('S-05 the 11th save to one endpoint within 60 s is 429; other endpoints and other users are unaffected', async () => {
+  it('S-05 the 61st save to one endpoint within 60 s is 429; other endpoints and other users are unaffected', async () => {
     const s = await ctx.cs.scene();
     const noop = async (section: 'expenses' | 'denominations', token: string) =>
       ctx.cs.save(section, s.paperId, [], await ctx.cs.paperToken(s.paperId), {
         token,
       });
-    for (let i = 1; i <= 10; i++)
+    for (let i = 1; i <= 60; i++)
       expect((await noop('expenses', ctx.tokens.emp)).status, `call ${i}`).toBe(
         200,
       );

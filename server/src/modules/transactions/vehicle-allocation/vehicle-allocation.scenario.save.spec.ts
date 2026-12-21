@@ -641,6 +641,7 @@ describe('Vehicle Allocation save', () => {
       expect(res.body).toEqual({
         success: true,
         changed: true,
+        token: expect.any(String),
         vehicleAllocationPaperUpdatedAt: expect.any(String),
         flaggedAnomalies: 0,
         reconciledAnomalies: 0,

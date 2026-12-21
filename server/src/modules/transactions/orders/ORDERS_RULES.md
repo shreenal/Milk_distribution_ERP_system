@@ -70,6 +70,7 @@ Not repeated here: global rules (token, atomic saves, audit, no-operation, error
 ## Gates and reprice
 
 - OD-13.1 / 13.2 / 13.3 Night submit needs at least one line with ordered > 0. Morning submit needs at least one line, and every line a non-null delivered qty. Blank grid cells never matter (OD-13.5); exemptions live in Paper (PA-6.5, 7.5).
+- OD-7.14 (C6, renumbered from OD-17.7 before commit) The morning save audit row logs only processed lines (existing line or new line with delivered > 0), as the night save does; it never logs unprocessed zero entries.
 - OD-17.1 to 17.6 Reprice (ADMIN, REOPENED only, `dryRun` writes nothing): re-prices every line with delivered > 0 at the sale-date rate, using the line's STORED GST % and frozen pricing_quantity. Night rate/bill, quantities and zero lines untouched. All or nothing: one missing rate = 400 listing all. Real run advances each touched sheet's token and writes one `ORDER_REPRICED` audit row. Excludes no-operation sheets (F-13). No other module needs propagation.
 
 ## Known limits (accepted, do not "fix")

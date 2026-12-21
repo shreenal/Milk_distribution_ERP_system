@@ -37,10 +37,16 @@ describe('legacy no-operation client tray behavior (F-03 / F-13)', () => {
       prisma,
     );
     await expect(
-      svc.saveTrayEntriesService(10, [], null, { reconcileInactive: true }),
+      svc.saveTrayEntriesService(10, [], null, {
+        reconcileInactive: true,
+        actorId: 1,
+      }),
     ).rejects.toBeInstanceOf(BadRequestException);
     await expect(
-      svc.saveTrayEntriesService(10, [], null, { reconcileInactive: true }),
+      svc.saveTrayEntriesService(10, [], null, {
+        reconcileInactive: true,
+        actorId: 1,
+      }),
     ).rejects.toThrow(CLIENT_TRAY_ERROR_MESSAGES.NO_OPERATION_SHEET);
     expect(validation.validateEntries).not.toHaveBeenCalled();
   });

@@ -1,19 +1,12 @@
-import {
-  ArrayMaxSize,
-  IsArray,
-  IsInt,
-  Max,
-  Min,
-  ValidateNested,
-} from 'class-validator';
-import { Type } from 'class-transformer';
 import { ExpectedUpdatedAt } from '../../../../common/dto/expected-updated-at.decorator.js';
 import { CollectionAmount } from '../collection-amount.decorator.js';
+import {
+  EntityId,
+  SaveArray,
+} from '../../../../common/dto/save-field.decorators.js';
 
 export class NightCollectionEntryDto {
-  @IsInt()
-  @Min(1)
-  @Max(2147483647)
+  @EntityId()
   clientId!: number;
 
   @CollectionAmount()
@@ -21,10 +14,7 @@ export class NightCollectionEntryDto {
 }
 
 export class SaveNightCollectionsDto {
-  @IsArray()
-  @ArrayMaxSize(1000)
-  @ValidateNested({ each: true })
-  @Type(() => NightCollectionEntryDto)
+  @SaveArray(() => NightCollectionEntryDto, { max: 1000 })
   entries!: NightCollectionEntryDto[];
 
   // CD-9.1: required. Only an explicit null skips validation (no @IsOptional()).

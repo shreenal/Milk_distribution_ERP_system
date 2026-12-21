@@ -158,6 +158,7 @@ describe('Purchase save', () => {
         'purchasePaperUpdatedAt',
         'shortfallWarnings',
         'success',
+        'token',
       ]);
     });
 

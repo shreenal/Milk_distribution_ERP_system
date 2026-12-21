@@ -4,6 +4,7 @@ import {
   Prisma,
 } from '../../../../generated/prisma/client.js';
 import { TrayCalculationService } from '../../../../common/calculators/tray-calculation.service.js';
+import { isDerivedLedgerUnchanged } from '../../../../common/transactions/strategies/derived-ledger.strategy.js';
 import { PrismaOrTransaction } from '../../../../types/transaction.types.js';
 import {
   DairyReturnConflict,
@@ -248,30 +249,23 @@ export class DairyTraysLedgerService {
     }[],
     lines: DairyTrayLedgerLine[],
   ): boolean {
-    if (stored.length !== lines.length) return true;
-
-    const storedByKey = new Map(
-      stored.map((row) => [
+    // 2g: same shared comparison as Client Trays (isDerivedLedgerUnchanged).
+    return !isDerivedLedgerUnchanged(
+      stored,
+      lines,
+      (row) =>
         buildDairyTrayKey({
           vehicleId: row.vehicle_id,
           deliverySession: row.delivery_session,
           trayTypeId: row.tray_type_id,
         }),
-        row,
-      ]),
+      (line) => buildDairyTrayKey(line),
+      (row, line) =>
+        row.opening_balance === line.opening &&
+        row.trays_taken === line.taken &&
+        (row.trays_returned ?? 0) === line.returned &&
+        row.closing_balance === line.closing,
     );
-
-    return lines.some((line) => {
-      const row = storedByKey.get(buildDairyTrayKey(line));
-
-      return (
-        !row ||
-        row.opening_balance !== line.opening ||
-        row.trays_taken !== line.taken ||
-        (row.trays_returned ?? 0) !== line.returned ||
-        row.closing_balance !== line.closing
-      );
-    });
   }
 
   toTransactionInput(

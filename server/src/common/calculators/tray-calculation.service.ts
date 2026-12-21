@@ -4,10 +4,7 @@ import type {
   TrayRuleProduct,
 } from '../../types/tray.types.js';
 import { PurchaseEntry } from '../../types/dairy-trays.types.js';
-import {
-  DeliverySession,
-  SupplyCategory,
-} from '../../generated/prisma/client.js';
+import { SupplyCategory } from '../../generated/prisma/client.js';
 import {
   PrismaOrTransaction,
   TrayTransactionEntry,
@@ -161,16 +158,6 @@ export class TrayCalculationService {
     }
 
     return taken;
-  }
-
-  // Per-line rounding. Client Trays no longer uses it (decision 6), but it was
-  // a public method, so it stays until every other caller is ruled out.
-  calculateTraysTaken(
-    orderedQty: number,
-    deliveredQty: number,
-    useOrderedQuantity: boolean,
-  ): number {
-    return Math.round(useOrderedQuantity ? orderedQty : deliveredQty);
   }
 
   calculateClosingBalance(
@@ -345,36 +332,6 @@ export class TrayCalculationService {
     }
 
     return taken;
-  }
-
-  buildTakenMapFromPurchaseEntries(
-    purchaseEntries: PurchaseEntry[],
-    trayRules: ProductTrayRule[],
-  ): Map<number, Map<DeliverySession, Map<number, number>>> {
-    const takenMap = new Map<
-      number,
-      Map<DeliverySession, Map<number, number>>
-    >();
-
-    for (const [key, trays] of this.buildDairyTakenByKey(
-      purchaseEntries,
-      trayRules,
-    )) {
-      const [vehicleId, session, trayTypeId] = key.split('_');
-
-      const vehicleMap =
-        takenMap.get(Number(vehicleId)) ??
-        new Map<DeliverySession, Map<number, number>>();
-      takenMap.set(Number(vehicleId), vehicleMap);
-
-      const sessionMap =
-        vehicleMap.get(session as DeliverySession) ?? new Map<number, number>();
-      vehicleMap.set(session as DeliverySession, sessionMap);
-
-      sessionMap.set(Number(trayTypeId), trays);
-    }
-
-    return takenMap;
   }
 
   async getProductTrayRules(db: PrismaOrTransaction = this.prisma) {

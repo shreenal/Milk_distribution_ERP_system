@@ -2,12 +2,6 @@ import { Injectable } from '@nestjs/common';
 import { GatepassDatePolicy } from '../../../../generated/prisma/client.js';
 import { addDaysUtc } from '../../paper/paper-date.util.js';
 
-export interface PurchaseCommercialContext {
-  productLinkId: number;
-  purchaseRate: number;
-  gatepassDate: Date;
-}
-
 @Injectable()
 export class PurchaseCommercialService {
   constructor() {}

@@ -21,7 +21,9 @@ import { strictNumber } from '../../../../../common/dto/strict-number.transform.
 
 export class CreateProductDto {
   /** Human label. Also the label frozen on new order and purchase lines. */
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Transform(({ value }): unknown =>
+    typeof value === 'string' ? value.trim() : value,
+  )
   @IsString()
   @IsNotEmpty()
   @MaxLength(PRODUCT_NAME_MAX_LENGTH)
@@ -29,7 +31,7 @@ export class CreateProductDto {
 
   /** Optional GST tax classification. Not unique. Empty string clears it. */
   @IsOptional()
-  @Transform(({ value }) =>
+  @Transform(({ value }): unknown =>
     typeof value === 'string' ? value.trim() || null : value,
   )
   @IsString()
